@@ -3,29 +3,48 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title><%= typeof title !== 'undefined' ? title + ' · ' : '' %>AutoCita</title>
+<meta name="referrer" content="same-origin">
+<title><%= typeof title !== 'undefined' && title ? title + ' · ' : '' %>AutoCita</title>
+<link rel="preload" href="/static/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/static/style.css">
 <% if (typeof autoRefresh !== 'undefined' && autoRefresh) { %><meta http-equiv="refresh" content="10"><% } %>
 </head>
 <body>
-<% if (user) { %>
+<a class="skip" href="#main"><%= T('skip') %></a>
+<div class="banner" role="note"><%- icon('triangle-alert', 16) %><span><%= T('banner_test') %> <a href="/terms"><%= T('learn_more') %></a></span></div>
+<% if (user) {
+  const nav = [['/overview','layout-dashboard','nav_overview'],['/requests/new','calendar-plus','nav_new'],['/requests','list','nav_requests'],['/profile','user-round','nav_profile'],['/activity','activity','nav_activity'],['/notifications','bell','nav_notifications'],['/settings','settings','nav_settings']];
+  const current = (href) => (href === '/requests' ? (path === '/requests' || (/^\/requests\/\d+/.test(path))) : path === href || (href === '/demo' && path.startsWith('/demo'))) ? 'page' : null;
+  const initials = (user.email || '?').slice(0, 2).toUpperCase();
+%>
+<header class="topbar">
+  <a class="brand" href="/overview"><%- icon('calendar-check', 22) %> AutoCita</a>
+  <span class="spacer"></span>
+  <a class="iconbtn" href="/notifications"><%- icon('bell', 20) %><span class="sr-only"><%= T('nav_notifications') %><%= unread ? ' (' + unread + ' ' + T('unread') + ')' : '' %></span><% if (unread) { %><span class="count" aria-hidden="true"><%= unread > 9 ? '9+' : unread %></span><% } %></a>
+  <details class="menu">
+    <summary><span class="avatar" aria-hidden="true"><%= initials %></span><span class="sr-only"><%= T("account_menu") %></span></summary>
+    <div class="menu-panel">
+      <div class="who"><%= user.email %></div>
+      <a href="/settings"><%- icon('settings') %> <%= T('nav_settings') %></a>
+      <form method="post" action="/logout"><input type="hidden" name="_csrf" value="<%= csrf %>"><button type="submit"><%- icon('log-out') %> <%= T('logout') %></button></form>
+    </div>
+  </details>
+</header>
 <div class="shell">
-  <aside class="sidebar">
-    <div class="brand">AutoCita</div>
-    <nav>
-      <% [['/overview','nav_overview'],['/requests/new','nav_new'],['/requests','nav_requests'],['/profile','nav_profile'],['/activity','nav_activity'],['/settings','nav_settings']].forEach(([href,key]) => { %>
-        <a href="<%= href %>" class="<%= (path === href) ? 'active' : '' %>"><%= t(key) %></a>
-      <% }) %>
-    </nav>
-    <form method="post" action="/logout" class="logout">
-      <input type="hidden" name="_csrf" value="<%= csrf %>">
-      <span class="muted small"><%= user.email %></span>
-      <button class="link">⟶ <%= t('logout') %></button>
-    </form>
-  </aside>
-  <main class="content">
-    <div class="demo-banner"><%= t('demo_badge') %></div>
-    <% if (flash) { %><div class="flash"><%= flash %></div><% } %>
+  <nav class="sidenav" aria-label="<%= T('main_nav') %>">
+    <% nav.forEach(([href, ic, key]) => { %><a href="<%= href %>" <%- current(href) ? 'aria-current="page"' : '' %>><%- icon(ic) %> <%= T(key) %></a><% }) %>
+    <% if (demoEnabled) { %><div class="sep"></div><a href="/demo" <%- current('/demo') ? 'aria-current="page"' : '' %>><%- icon('flask-conical') %> <%= T('nav_demo') %></a><% } %>
+  </nav>
+  <div>
+    <details class="mobile-nav">
+      <summary><%- icon("menu") %> <%= T("menu") %></summary>
+      <nav class="mobile-list" aria-label="<%= T('main_nav') %>">
+        <% nav.forEach(([href, ic, key]) => { %><a href="<%= href %>" <%- current(href) ? 'aria-current="page"' : '' %>><%- icon(ic) %> <%= T(key) %></a><% }) %>
+        <% if (demoEnabled) { %><a href="/demo"><%- icon('flask-conical') %> <%= T('nav_demo') %></a><% } %>
+      </nav>
+    </details>
+    <main class="content" id="main" tabindex="-1">
+      <% if (flash) { %><div class="alert success" role="status"><%- icon('circle-check') %><p><%= flash %></p></div><% } %>
 <% } else { %>
-<main class="auth">
+<main class="auth" id="main" tabindex="-1">
 <% } %>

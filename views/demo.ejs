@@ -1,0 +1,36 @@
+<%- include('partials/head', { title: T('nav_demo') }) %>
+<div class="page-head"><div><h1><%= T('demo_title') %> <span class="badge demo"><%= T('demo') %></span></h1><p><%= T('demo_sub') %></p></div></div>
+<div class="alert warning"><%- icon('flask-conical') %><p><%= T('demo_warning') %></p></div>
+<section class="card form-wide" aria-labelledby="dn-h">
+  <h2 id="dn-h"><%= T('demo_new') %></h2>
+  <% if (error) { %><div class="alert error" role="alert"><%- icon('circle-x') %><p><%= error %></p></div><% } %>
+  <form method="post" action="/demo" class="form" novalidate>
+    <input type="hidden" name="_csrf" value="<%= csrf %>">
+    <div class="grid grid-2">
+      <div class="field"><label for="province"><%= T('province') %></label><select id="province" name="province"><% PROVINCES.forEach(p => { %><option value="<%= p.id %>" <%= form.province === p.id ? 'selected' : '' %>><%= p.name %></option><% }) %></select></div>
+      <div class="field"><label for="procedure"><%= T('procedure') %></label><select id="procedure" name="procedure"><% PROCEDURES.forEach(p => { %><option value="<%= p.id %>" <%= form.procedure === p.id ? 'selected' : '' %>><%= p[lang] %></option><% }) %></select></div>
+    </div>
+    <fieldset><legend><%= T('demo_offices') %></legend>
+      <% PROVINCES.forEach(p => { %><div class="demo-offices" data-province="<%= p.id %>" <%= form.province === p.id ? '' : 'hidden' %>>
+        <% DEMO_OFFICES[p.id].forEach(o => { %><label class="check"><input type="checkbox" name="offices" value="<%= o.id %>" <%= form.offices.includes(o.id) ? 'checked' : '' %>> <span><%= o.name %></span></label><% }) %>
+      </div><% }) %>
+    </fieldset>
+    <div class="grid grid-2">
+      <div class="field"><label for="date_from"><%= T('date_from') %></label><input id="date_from" type="date" name="date_from" value="<%= form.date_from %>"></div>
+      <div class="field"><label for="date_to"><%= T('date_to') %></label><input id="date_to" type="date" name="date_to" value="<%= form.date_to %>"></div>
+      <div class="field"><label for="time_from"><%= T('time_from') %></label><input id="time_from" type="time" name="time_from" value="<%= form.time_from %>"></div>
+      <div class="field"><label for="time_to"><%= T('time_to') %></label><input id="time_to" type="time" name="time_to" value="<%= form.time_to %>"></div>
+    </div>
+    <div class="field"><label for="demo_scenario"><%= T('demo_scenario') %></label><select id="demo_scenario" name="demo_scenario"><% SCENARIOS.forEach(s => { %><option value="<%= s %>" <%= form.demo_scenario === s ? 'selected' : '' %>><%= T('sc_' + s) %></option><% }) %></select><span class="hint"><%= T('demo_scenario_hint') %></span></div>
+    <div class="form-actions"><span></span><button class="btn" type="submit"><%- icon('flask-conical') %> <%= T('demo_start') %></button></div>
+  </form>
+</section>
+<section class="card" aria-labelledby="dl-h">
+  <h2 id="dl-h"><%= T('demo_runs') %></h2>
+  <% if (!rows.length) { %><div class="empty"><p><%= T('empty_demo') %></p></div><% } else { %>
+  <ul class="list"><% rows.forEach(r => { %>
+    <li class="list-row"><a class="title" href="/demo/<%= r.id %>"><%= view.procName(r.procedure, lang) %> · <%= view.provinceName(r.province) %></a><span class="row"><span class="badge demo"><%= T('demo') %></span><%- include('partials/status', { s: r.status }) %></span></li>
+  <% }) %></ul><% } %>
+</section>
+<script src="/static/demo.js"></script>
+<%- include('partials/foot') %>

@@ -1,4 +1,4 @@
-<%- include('partials/head', { title: t('activity') }) %>
-<h1><%= t('activity') %></h1>
+<%- include('partials/head', { title: T('nav_activity') }) %>
+<div class="page-head"><div><h1><%= T('nav_activity') %></h1><p><%= T('activity_sub') %></p></div></div>
 <section class="card"><%- include('partials/events', { events }) %></section>
 <%- include('partials/foot') %>

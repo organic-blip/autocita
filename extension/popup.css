@@ -1,12 +1,25 @@
 *{box-sizing:border-box}
-body{width:320px;margin:0;padding:14px;font:14px/1.45 system-ui,sans-serif;color:#111827}
-h1{font-size:17px;margin:0 0 8px}
-.muted{color:#6b7280}.small{font-size:12px}
-input{width:100%;box-sizing:border-box;padding:8px;border:1px solid #e5e7eb;border-radius:8px;font:inherit;margin-bottom:8px}
-button,.btn{display:inline-block;background:#1f4fd8;color:#fff;border:0;border-radius:8px;padding:8px 12px;font:600 13px system-ui;cursor:pointer;text-decoration:none}
-.btn{display:block;text-align:center;margin:8px 0}
-.field{display:grid;grid-template-columns:95px 1fr auto;gap:6px;align-items:center;padding:5px 0;border-bottom:1px solid #f1f5f9}
-.label{color:#6b7280;font-size:12px}.value{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.copy{padding:4px 8px;font-size:12px;background:#fff;color:#111827;border:1px solid #e5e7eb}
-.link{background:none;color:#6b7280;padding:0;margin-top:8px;font-weight:400;text-decoration:underline}
-.msg{color:#b91c1c;font-size:13px}
+body{width:340px;margin:0;padding:16px;font:14px/1.5 Inter,system-ui,-apple-system,'Segoe UI',sans-serif;color:#0F172A;background:#fff}
+header{display:flex;align-items:center;gap:8px;margin-bottom:12px}
+.logo{width:24px;height:24px;border-radius:6px;background:#2563EB;color:#fff;display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:13px}
+header .badge{margin-left:auto}
+h1{font-size:16px;margin:0 0 8px}
+.badge{font-size:12px;font-weight:600;padding:2px 9px;border-radius:999px;background:#F8FAFC;border:1px solid #E2E8F0;color:#475569}
+.badge.green{background:#F0FDF4;border-color:#BBF7D0;color:#15803D}.badge.amber{background:#FFFBEB;border-color:#FDE68A;color:#92400E}
+.muted{color:#475569}.small{font-size:12px}
+.steps{padding-left:18px;margin:0 0 12px;color:#475569}
+label{display:block;font-weight:600;font-size:13px;margin-bottom:4px}
+input{width:100%;min-height:40px;padding:8px 10px;border:1px solid #CBD5E1;border-radius:8px;font:13px ui-monospace,Menlo,monospace}
+input:focus,button:focus-visible,a:focus-visible{outline:3px solid rgba(37,99,235,.35);outline-offset:1px}
+button,.btn{display:flex;align-items:center;justify-content:center;width:100%;min-height:40px;margin-top:10px;border-radius:8px;font:600 14px Inter,system-ui,sans-serif;cursor:pointer;text-decoration:none;border:1px solid transparent}
+.primary{background:#2563EB;color:#fff}.primary:hover{background:#1D4ED8}
+.secondary{background:#fff;color:#0F172A;border-color:#E2E8F0}
+button:disabled{opacity:.6;cursor:wait}
+.link{display:block;width:auto;min-height:0;margin:10px auto 0;background:none;border:0;color:#475569;font-weight:500;text-decoration:underline;text-align:center}
+.msg{color:#B91C1C;font-size:13px;margin:8px 0 0}.msg:empty{display:none}
+#problem .msg{color:#92400E}
+.who{margin:0 0 4px}
+.field{display:grid;grid-template-columns:82px 1fr auto;gap:6px;align-items:center;padding:6px 0;border-bottom:1px solid #F1F5F9}
+.label{color:#475569;font-size:12px}.value{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.copy{width:auto;min-height:28px;margin:0;padding:0 10px;font-size:12px;background:#fff;color:#0F172A;border:1px solid #E2E8F0}
+.note{background:#F8FAFC;border:1px solid #E2E8F0;border-radius:8px;padding:8px 10px;margin:12px 0 0;color:#475569}

@@ -1,54 +1,67 @@
-<%- include('partials/head', { title: t('settings') }) %>
-<h1><%= t('settings') %></h1>
-<div class="card form-card">
-  <form method="post" action="/settings" class="stack">
+<%- include('partials/head', { title: T('nav_settings') }) %>
+<% const err = (k) => errors[k] ? `aria-invalid="true" aria-describedby="${k}-error"` : ''; const extActive = ext && (!ext.expires_at || ext.expires_at > Date.now()); %>
+<div class="page-head"><div><h1><%= T('nav_settings') %></h1><p><%= T('settings_sub') %></p></div></div>
+
+<section class="card form-wide" aria-labelledby="pref-h">
+  <h2 id="pref-h"><%= T('preferences') %></h2>
+  <form method="post" action="/settings" class="form" novalidate>
     <input type="hidden" name="_csrf" value="<%= csrf %>">
-    <label><%= t('language') %><select name="language"><% LANGS.forEach(l => { %><option value="<%= l %>" <%= user.language === l ? 'selected' : '' %>><%= l === 'en' ? 'English' : 'Español' %></option><% }) %></select></label>
-    <fieldset><legend><%= t('notif_prefs') %></legend>
-      <p class="small muted"><%= t('in_app_always') %></p>
-      <label class="check"><input type="checkbox" name="notify_email" value="1" <%= user.notify_email ? 'checked' : '' %>> <%= t('email_notif') %></label>
-      <label class="check"><input type="checkbox" name="notify_telegram" value="1" <%= user.notify_telegram ? 'checked' : '' %>> <%= t('telegram_notif') %></label>
-      <label><%= t('telegram_chat') %><input name="telegram_chat_id" value="<%= user.telegram_chat_id || '' %>" inputmode="numeric"></label>
+    <div class="field"><label for="language"><%= T('language') %></label>
+      <select id="language" name="language"><% LANGS.forEach(l => { %><option value="<%= l %>" lang="<%= l %>" <%= user.language === l ? 'selected' : '' %>><%= l === 'en' ? 'English' : 'Español' %></option><% }) %></select></div>
+    <fieldset><legend><%= T('notif_channels') %></legend>
+      <p class="hint"><%= T('notif_inapp_always') %></p>
+      <p class="hint"><%= T('notif_email_soon') %></p>
+      <% if (telegramAvailable) { %>
+        <label class="check"><input type="checkbox" name="notify_telegram" value="1" <%= user.notify_telegram ? 'checked' : '' %>> <span><%= T('telegram') %></span></label>
+        <div class="field"><label for="telegram_chat_id"><%= T('telegram_chat') %></label><input id="telegram_chat_id" name="telegram_chat_id" value="<%= user.telegram_chat_id || '' %>" inputmode="numeric" <%- err('telegram') %>><%- include('partials/field-error', { msg: errors.telegram, id: 'telegram' }) %></div>
+      <% } else { %><p class="hint"><%= T('notif_telegram_off') %></p><% } %>
     </fieldset>
-    <button class="btn"><%= t('save') %></button>
+    <div class="form-actions"><span></span><button class="btn" type="submit"><%= T('save') %></button></div>
   </form>
-</div>
-<div class="card form-card" id="extension">
-  <h2><%= t('ext_title') %></h2>
-  <p class="small muted"><%= t('ext_hint') %></p>
-  <p><a class="btn secondary" href="/static/autocita-extension.zip" download><%= t('ext_download') %></a></p>
-  <p class="small muted"><%= t('ext_install') %></p>
-  <% if (newCode) { %>
-    <div class="warn"><%= t('ext_new_code') %></div>
-    <p><code class="code-box" id="ext-code"><%= newCode %></code></p>
-  <% } else if (extConnected) { %>
-    <p class="small"><span class="badge st-booked">✓</span> <%= t('ext_connected') %></p>
-  <% } %>
-  <div class="row gap">
-    <form method="post" action="/settings/extension">
-      <input type="hidden" name="_csrf" value="<%= csrf %>">
-      <button class="btn"><%= t('ext_create') %></button>
-    </form>
-    <% if (extConnected) { %>
-    <form method="post" action="/settings/extension/revoke">
-      <input type="hidden" name="_csrf" value="<%= csrf %>">
-      <button class="btn danger"><%= t('ext_revoke') %></button>
-    </form>
-    <% } %>
-  </div>
-  <p class="small muted"><%= t('ext_replace_note') %></p>
-</div>
-<div class="card form-card">
-  <h2><%= t('privacy') %></h2>
-  <form method="post" action="/settings/delete-personal" class="stack">
+</section>
+
+<section class="card form-wide" aria-labelledby="ext-h" id="extension">
+  <div class="card-head"><h2 id="ext-h"><%- icon('puzzle') %> <%= T('ext_title') %></h2><span class="badge <%= extActive ? 'green' : '' %>"><%= extActive ? T('connected') : T('not_connected') %></span></div>
+  <p class="muted"><%= T('ext_hint') %></p>
+  <ol class="steps-list">
+    <li><div><strong><%= T('ext_step1') %></strong><p class="muted small"><%= T('ext_step1_body') %></p><a class="btn secondary" href="/static/autocita-extension.zip" download><%- icon('download') %> <%= T('ext_download') %></a></div></li>
+    <li><div><strong><%= T('ext_step2') %></strong><p class="muted small"><%= T('ext_step2_body') %></p></div></li>
+    <li><div><strong><%= T('ext_step3') %></strong><p class="muted small"><%= T('ext_step3_body') %></p>
+      <% if (newCode) { %>
+        <div class="alert warning" role="status"><%- icon('key-round') %><p><%= T('ext_new_code') %></p></div>
+        <code class="code-box" id="ext-code" aria-label="<%= T('ext_code_label') %>"><%= newCode %></code>
+      <% } %>
+      <div class="row mt-sm">
+        <form method="post" action="/settings/extension" class="inline"><input type="hidden" name="_csrf" value="<%= csrf %>"><button class="btn"><%- icon('key-round') %> <%= ext ? T('ext_new_code_btn') : T('ext_create') %></button></form>
+        <% if (ext) { %><form method="post" action="/settings/extension/revoke" class="inline"><input type="hidden" name="_csrf" value="<%= csrf %>"><button class="btn danger"><%= T('ext_revoke') %></button></form><% } %>
+      </div>
+      <p class="hint mt-sm"><%= T('ext_code_rules') %><% if (ext && ext.expires_at) { %> <%= T('ext_expires', { date: view.date(new Date(ext.expires_at).toISOString().slice(0, 10), lang) }) %><% } %></p>
+    </div></li>
+  </ol>
+</section>
+
+<section class="card form-wide" aria-labelledby="sec-h">
+  <h2 id="sec-h"><%- icon('shield-check') %> <%= T('security') %></h2>
+  <form method="post" action="/settings/password" class="form" novalidate>
     <input type="hidden" name="_csrf" value="<%= csrf %>">
-    <p class="small muted"><%= t('delete_personal_hint') %></p>
-    <button class="btn danger"><%= t('delete_personal') %></button>
+    <div class="grid grid-2">
+      <div class="field"><label for="current_password"><%= T('current_password') %></label><input id="current_password" type="password" name="current_password" autocomplete="current-password" <%- err('current_password') %>><%- include('partials/field-error', { msg: errors.current_password, id: 'current_password' }) %></div>
+      <div class="field"><label for="new_password"><%= T('new_password') %></label><input id="new_password" type="password" name="new_password" autocomplete="new-password" minlength="10" <%- err('new_password') %>><%- include('partials/field-error', { msg: errors.new_password, id: 'new_password' }) %></div>
+    </div>
+    <div class="form-actions"><span class="hint"><%= T('password_change_note') %></span><button class="btn secondary" type="submit"><%= T('change_password') %></button></div>
   </form>
-  <form method="post" action="/settings/delete-account" class="stack">
-    <input type="hidden" name="_csrf" value="<%= csrf %>">
-    <p class="small muted"><%= t('delete_account_hint') %></p>
-    <button class="btn danger"><%= t('delete_account') %></button>
-  </form>
-</div>
+  <hr class="divider">
+  <div class="list-row"><div><strong><%= T('sessions') %></strong><p class="muted small m0"><%= T('sessions_count', { n: sessionsCount }) %></p></div>
+    <form method="post" action="/settings/sessions/revoke"><input type="hidden" name="_csrf" value="<%= csrf %>"><button class="btn secondary" <%= sessionsCount > 1 ? '' : 'disabled' %>><%= T('sign_out_others') %></button></form></div>
+</section>
+
+<section class="card form-wide" aria-labelledby="priv-h">
+  <h2 id="priv-h"><%= T('privacy_data') %></h2>
+  <p class="muted"><%= T('privacy_data_sub') %> <a href="/privacy"><%= T('privacy') %></a></p>
+  <div class="list-row"><div><strong><%= T('delete_personal') %></strong><p class="muted small m0"><%= T('delete_personal_hint') %></p></div>
+    <form method="post" action="/settings/delete-personal"><input type="hidden" name="_csrf" value="<%= csrf %>"><button class="btn danger"><%- icon('trash-2') %> <%= T('delete') %></button></form></div>
+  <hr class="divider">
+  <div class="list-row"><div><strong><%= T('delete_account') %></strong><p class="muted small m0"><%= T('delete_account_hint') %></p></div>
+    <form method="post" action="/settings/delete-account"><input type="hidden" name="_csrf" value="<%= csrf %>"><button class="btn danger"><%- icon('trash-2') %> <%= T('delete_account') %></button></form></div>
+</section>
 <%- include('partials/foot') %>

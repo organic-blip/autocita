@@ -1,3 +1,9 @@
-<%- include('partials/head', { title: 'Error' }) %>
-<div class="card narrow"><h1><%= message %></h1><a href="/">Home</a></div>
+<%- include('partials/head', { title: title }) %>
+<div class="card<%= user ? '' : '' %>">
+  <div class="empty"><%- icon('triangle-alert', 32) %>
+    <h1><%= title %></h1>
+    <p><%= message %></p>
+    <a class="btn" href="/"><%= T('go_home') %></a>
+  </div>
+</div>
 <%- include('partials/foot') %>

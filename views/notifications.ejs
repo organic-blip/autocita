@@ -1,0 +1,18 @@
+<%- include('partials/head', { title: T('nav_notifications') }) %>
+<div class="page-head"><div><h1><%= T('nav_notifications') %></h1><p><%= T('notifications_sub') %></p></div>
+  <% if (unread) { %><form method="post" action="/notifications/read"><input type="hidden" name="_csrf" value="<%= csrf %>"><button class="btn secondary"><%- icon('check') %> <%= T('mark_all_read') %></button></form><% } %></div>
+<section class="card">
+<% if (!notes.length) { %>
+  <div class="empty"><%- icon('bell', 28) %><p><%= T('empty_notifications') %></p></div>
+<% } else { %>
+  <ul class="list">
+  <% notes.forEach(n => { %>
+    <li class="note <%= n.read ? '' : 'unread' %>">
+      <div class="list-row"><strong><%= n.subject %><% if (!n.read) { %><span class="sr-only"> (<%= T('unread') %>)</span><% } %></strong><time class="muted small" datetime="<%= n.created_at.replace(' ', 'T') %>Z"><%= view.ago(n.created_at, lang) %></time></div>
+      <p class="muted m0"><%= n.body %></p>
+    </li>
+  <% }) %>
+  </ul>
+<% } %>
+</section>
+<%- include('partials/foot') %>

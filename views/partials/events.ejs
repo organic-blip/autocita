@@ -1,6 +1,12 @@
-<% if (!events.length) { %><p class="muted"><%= t('no_activity') %></p><% } else { %>
-<ul class="events">
+<% const dotFor = { booked: 'green', booking_recorded: 'green', booking_attended: 'green', activated: 'green', request_created: 'blue', detected: 'blue', booking_attempt: 'blue', reminder_sent: 'blue', ext_connected: 'green', verification: 'red', booking_failed: 'red', service_down: 'red', invalid_confirmation: 'red', paused: 'amber', slot_taken: 'amber', booking_cancelled: 'amber', request_cancelled: 'amber', password_changed: 'blue', sessions_revoked: 'blue' }; %>
+<% if (!events.length) { %>
+  <div class="empty"><%- icon('activity', 28) %><p><%= T('empty_activity') %></p></div>
+<% } else { %>
+<ul class="timeline">
 <% events.forEach(e => { %>
-  <li class="ev-<%= e.type %>"><span class="dot"></span><span><%= t('ev_' + e.type) %><% if (e.detail) { %> <span class="muted">· <%= e.detail %></span><% } %></span><time class="muted small"><%= e.created_at %> UTC</time></li>
+  <li><span class="dot <%= dotFor[e.type] || '' %>" aria-hidden="true"></span>
+    <span><%= T('ev_' + e.type) %><% if (e.mode === 'demo') { %> <span class="badge demo"><%= T('demo') %></span><% } %><% if (e.detail && e.mode === 'demo') { %> <span class="muted small">· <%= e.detail %></span><% } %></span>
+    <time datetime="<%= e.created_at.replace(' ', 'T') %>Z" title="<%= e.created_at %> UTC"><%= view.ago(e.created_at, lang) %></time></li>
 <% }) %>
-</ul><% } %>
+</ul>
+<% } %>

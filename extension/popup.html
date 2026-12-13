@@ -1,19 +1,36 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><link rel="stylesheet" href="popup.css"></head>
+<html lang="en"><head><meta charset="utf-8"><title>AutoCita</title><link rel="stylesheet" href="popup.css"></head>
 <body>
-  <h1>AutoCita</h1>
+  <header><span class="logo" aria-hidden="true">✓</span><strong>AutoCita</strong><span id="status" class="badge">…</span></header>
+
+  <section id="loading"><p class="muted">Loading…</p></section>
+
   <section id="connect" hidden>
-    <p class="muted">Paste the connection code from AutoCita → Settings → Browser extension.</p>
-    <input id="code" placeholder="ac_…" autocomplete="off">
-    <button id="save">Connect</button>
-    <p id="connect-msg" class="msg"></p>
+    <h1>Connect this browser</h1>
+    <ol class="steps">
+      <li>In AutoCita, open <b>Settings → Chrome extension</b>.</li>
+      <li>Click <b>Create connection code</b> and copy it.</li>
+      <li>Paste it here.</li>
+    </ol>
+    <label for="code">Connection code</label>
+    <input id="code" placeholder="ac_…" autocomplete="off" spellcheck="false">
+    <p id="connect-msg" class="msg" role="alert"></p>
+    <button id="save" class="primary">Connect</button>
+    <a class="link" href="https://autocita-ecru.vercel.app/settings#extension" target="_blank" rel="noopener">Open AutoCita settings</a>
   </section>
+
+  <section id="problem" hidden>
+    <p id="problem-msg" class="msg"></p>
+    <a id="problem-link" class="primary btn" target="_blank" rel="noopener" hidden></a>
+    <button id="retry" class="secondary">Try again</button>
+  </section>
+
   <section id="main" hidden>
-    <p id="who" class="muted"></p>
-    <a id="open" class="btn" href="https://icp.administracionelectronica.gob.es/icpplus/index.html" target="_blank">Open official booking site</a>
-    <p class="muted small">On the official page, click <b>AutoCita: fill my details</b> (bottom right). Or copy each value:</p>
+    <p class="who">Connected as <b id="who"></b></p>
+    <a class="primary btn" href="https://icp.administracionelectronica.gob.es/icpplus/index.html" target="_blank" rel="noopener">Open official booking website ↗</a>
+    <p class="muted small">On the official page, click <b>AutoCita: fill my details</b> (bottom right). Or copy a value:</p>
     <div id="fields"></div>
-    <p class="muted small">You do the clicks, the SMS code and the final confirmation yourself.</p>
+    <p class="note small">You choose the slot, type the SMS code and confirm yourself. AutoCita never submits forms.</p>
     <button id="disconnect" class="link">Disconnect this browser</button>
   </section>
   <script src="popup.js"></script>

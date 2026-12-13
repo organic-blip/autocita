@@ -1,33 +1,89 @@
-<%- include('partials/head', { title: t('overview') }) %>
-<h1><%= t('overview') %></h1>
-<div class="cards">
-  <section class="card">
-    <h2><%= t('active_request') %></h2>
+<%- include('partials/head', { title: T('nav_overview') }) %>
+<% const order = ['profile', 'request', 'extension', 'booked']; const doneCount = order.filter(k => steps[k]).length; %>
+<div class="page-head">
+  <div><h1><%= profile ? T('hello_name', { name: profile.full_name.split(' ')[0] }) : T('welcome_title') %></h1><p><%= T('dashboard_sub') %></p></div>
+  <a class="btn" href="/requests/new"><%- icon('plus') %> <%= T('nav_new') %></a>
+</div>
+
+<section class="card" aria-labelledby="next-h">
+  <div class="row"><span class="blue-icon"><%- icon('arrow-right', 20) %></span><h2 id="next-h" class="m0"><%= T('next_action') %></h2></div>
+  <p class="mt-sm"><%= T(next.key) %></p>
+  <a class="btn" href="<%= next.href %>"><%= T(next.label) %></a>
+</section>
+
+<div class="grid grid-3 mt">
+  <a class="card stat link-card" href="/profile">
+    <div class="label"><span class="<%= profile ? 'ok-icon' : 'warn-icon' %>"><%- icon('user-check') %></span><%= T('stat_profile') %></div>
+    <div class="value"><%= profile ? '100%' : '0%' %></div><div class="sub"><%= profile ? T('complete') : T('incomplete') %></div>
+  </a>
+  <a class="card stat link-card" href="/settings#extension">
+    <div class="label"><span class="<%= ext && ext.last_used_at ? 'ok-icon' : 'warn-icon' %>"><%- icon('puzzle') %></span><%= T('stat_extension') %></div>
+    <div class="value"><%= ext ? (ext.last_used_at ? T('connected') : T('ext_code_ready')) : T('not_connected') %></div><div class="sub"><%= ext ? (ext.last_used_at ? T('ext_last_used', { when: view.ago(ext.last_used_at, lang) }) : T('ext_code_waiting')) : T('ext_connect_hint') %></div>
+  </a>
+  <a class="card stat link-card" href="/requests">
+    <div class="label"><span class="blue-icon"><%- icon('calendar') %></span><%= T('stat_appointments') %></div>
+    <div class="value"><%= confirmedCount %></div><div class="sub"><%= T('confirmed_label') %></div>
+  </a>
+</div>
+
+<div class="grid grid-2 mt">
+  <section class="card" aria-labelledby="req-h">
+    <div class="card-head"><h2 id="req-h"><%= T('current_request') %></h2><% if (active) { %><%- include('partials/status', { s: active.status }) %><% } %></div>
     <% if (!active) { %>
-      <p class="muted"><%= t('none_active') %></p>
-      <a class="btn" href="/requests/new"><%= t('create_one') %></a>
-    <% } else { const r = active; %>
-      <dl class="grid2">
-        <dt><%= t('status') %></dt><dd><%- include('partials/status', { s: r.status }) %></dd>
-        <dt><%= t('province') %></dt><dd><%= view.provinceName(r.province) %></dd>
-        <dt><%= t('procedure') %></dt><dd><%= view.procName(r.procedure, lang) %></dd>
-        <dt><%= t('offices') %></dt><dd><%= JSON.parse(r.offices).map(view.officeName).join(', ') %></dd>
-        <dt><%= t('last_check') %></dt><dd><%= view.fmtTs(r.last_check_at) || t('never') %></dd>
+      <div class="empty"><%- icon('calendar-plus', 28) %><p><%= T('empty_request') %></p><a class="btn secondary" href="/requests/new"><%= T('next_request_btn') %></a></div>
+    <% } else { %>
+      <h3><%= view.procName(active.procedure, lang) %></h3>
+      <p class="muted"><%- icon('map-pin', 16) %> <%= view.provinceName(active.province) %></p>
+      <dl class="kv">
+        <dt><%= T('booking_method') %></dt><dd><%= T('browser_assisted') %></dd>
+        <dt><%= T('preferred_dates') %></dt><dd><%= view.date(active.date_from, lang) %> – <%= view.date(active.date_to, lang) %></dd>
       </dl>
-      <div class="row gap"><a class="btn secondary" href="/requests/<%= r.id %>"><%= t('view') %></a><%- include('partials/controls', { r, back: 'overview' }) %></div>
+      <a class="btn block" href="/requests/<%= active.id %>"><%= active.status === 'awaiting_booking' ? T('continue_booking') : T('view_appointment') %></a>
     <% } %>
   </section>
-  <% if (latestBooked) { %>
-    <%- include('partials/confirmation', { b: latestBooked, r: latestBooked }) %>
-  <% } %>
+  <section class="card" aria-labelledby="up-h">
+    <h2 id="up-h"><%= T('upcoming_appointment') %></h2>
+    <% if (!nextUp) { %>
+      <div class="empty"><%- icon('calendar', 28) %><p><%= T('empty_upcoming') %></p></div>
+    <% } else { const d = nextUp.date.split('-'); %>
+      <div class="appt">
+        <div class="datebox" aria-hidden="true"><div class="m"><%= new Intl.DateTimeFormat(lang === 'es' ? 'es-ES' : 'en-GB', { month: 'short', timeZone: 'UTC' }).format(new Date(Date.UTC(+d[0], +d[1] - 1, +d[2]))) %></div><div class="d"><%= +d[2] %></div></div>
+        <div><strong><%= view.procName(nextUp.procedure, lang) %></strong>
+          <div class="muted"><%= view.date(nextUp.date, lang) %>, <%= nextUp.time %> <span class="small">(<%= view.tzLabel(nextUp.province, T) %>)</span></div>
+          <div class="muted small"><%= nextUp.office_name %></div></div>
+      </div>
+      <div class="row mt"><a class="btn secondary" href="/requests/<%= nextUp.request_id %>"><%- icon('list-checks') %> <%= T('checklist') %></a><a class="btn secondary" href="/requests/<%= nextUp.request_id %>/calendar.ics"><%- icon('download') %> <%= T('add_calendar') %></a></div>
+    <% } %>
+  </section>
 </div>
-<div class="cards">
-  <section class="card"><h2><%= t('recent_activity') %></h2><%- include('partials/events', { events }) %></section>
-  <section class="card"><h2><%= t('notifications') %></h2>
-    <% if (!notes.length) { %><p class="muted"><%= t('no_activity') %></p><% } %>
-    <ul class="notes"><% notes.forEach(n => { %>
-      <li><span class="tag"><%= n.channel %><%= n.delivery === 'preview' ? ' · ' + t('preview') : '' %></span> <strong><%= n.subject %></strong><br><span class="muted small"><%= n.body %></span></li>
-    <% }) %></ul>
+
+<% if (doneCount < 4) { %>
+<section class="card mt" aria-labelledby="gs-h">
+  <div class="card-head"><h2 id="gs-h"><%= T('getting_started') %></h2><span class="muted small"><%= Math.round(doneCount / 4 * 100) %>%</span></div>
+  <p class="muted small"><%= T('steps_done', { n: doneCount, total: 4 }) %></p>
+  <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="4" aria-valuenow="<%= doneCount %>" aria-label="<%= T('getting_started') %>"><span class="w-<%= Math.round(doneCount / 4 * 100) %>"></span></div>
+  <ul class="checklist">
+    <% [['profile','onb_profile'],['request','onb_request'],['extension','onb_extension'],['booked','onb_book']].forEach(([k, key]) => { %>
+      <li><span class="<%= steps[k] ? 'done-icon' : 'todo-icon' %>"><%- icon(steps[k] ? 'circle-check' : 'circle') %></span><span><%= T(key) %><span class="sr-only"> (<%= steps[k] ? T('done') : T('not_done') %>)</span></span></li>
+    <% }) %>
+  </ul>
+  <a class="btn secondary mt" href="/welcome"><%= T('open_guide') %></a>
+</section>
+<% } %>
+
+<div class="grid grid-2 mt">
+  <section class="card" aria-labelledby="act-h">
+    <div class="card-head"><h2 id="act-h"><%= T('recent_activity') %></h2><a class="small" href="/activity"><%= T('see_all') %></a></div>
+    <%- include('partials/events', { events }) %>
+  </section>
+  <section class="card" aria-labelledby="not-h">
+    <div class="card-head"><h2 id="not-h"><%= T('nav_notifications') %></h2><a class="small" href="/notifications"><%= T('see_all') %></a></div>
+    <dl class="kv">
+      <dt><%= T('unread_label') %></dt><dd><%= unread %></dd>
+      <dt><%= T('in_app') %></dt><dd><span class="badge green"><%= T('on') %></span></dd>
+      <dt><%= T('telegram') %></dt><dd><span class="badge <%= telegram ? 'green' : '' %>"><%= telegram ? T('on') : T('off') %></span></dd>
+      <dt><%= T('email') %></dt><dd><span class="badge"><%= T('not_available_yet') %></span></dd>
+    </dl>
   </section>
 </div>
 <%- include('partials/foot') %>

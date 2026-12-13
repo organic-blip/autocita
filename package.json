@@ -9,7 +9,8 @@
     "demo": "CHECK_INTERVAL_SEC=5 node --no-warnings src/server.js",
     "replica": "node replica/server.js",
     "replica:book": "node automation/book-replica.js --interval 5 --verification human",
-    "ext:zip": "rm -f public/autocita-extension.zip && cd extension && zip -qr ../public/autocita-extension.zip ."
+    "ext:zip": "rm -f public/autocita-extension.zip && cd extension && zip -qr ../public/autocita-extension.zip .",
+    "icons": "node scripts/build-icons.js"
   },
   "keywords": [],
   "author": "",
@@ -20,6 +21,9 @@
     "express": "^5.3.0"
   },
   "devDependencies": {
+    "@fontsource-variable/inter": "^5.3.2",
+    "axe-core": "^4.14.1",
+    "lucide-static": "^0.577.0",
     "playwright-core": "^1.66.0"
   }
 }

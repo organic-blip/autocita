@@ -1,0 +1,8 @@
+<%- include('partials/head', { title: T('forgot_title') }) %>
+<div class="card">
+  <a class="brand" href="/login"><%- icon('calendar-check', 24) %> AutoCita</a>
+  <h1><%= T('forgot_title') %></h1>
+  <div class="alert info"><%- icon('info') %><p><%= T('forgot_body') %></p></div>
+  <a class="btn secondary block" href="/login"><%- icon('arrow-left') %> <%= T('back_to_login') %></a>
+</div>
+<%- include('partials/foot') %>

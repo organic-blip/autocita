@@ -1,0 +1,25 @@
+<%- include('partials/head', { title: T('nav_demo') }) %>
+<p><a href="/demo"><%- icon('arrow-left', 16) %> <%= T('nav_demo') %></a></p>
+<div class="page-head"><div><h1><%= view.procName(r.procedure, lang) %> <span class="badge demo"><%= T('demo') %></span></h1><p><%= view.provinceName(r.province) %> · <%= T('demo_scenario') %>: <%= T('sc_' + r.demo_scenario) %></p></div><%- include('partials/status', { s: r.status }) %></div>
+<div class="alert warning"><%- icon('flask-conical') %><p><%= T('demo_warning') %></p></div>
+<% if (booking) { %>
+<section class="card" aria-labelledby="dc-h">
+  <h2 id="dc-h"><%= T('demo_confirmation') %></h2>
+  <dl class="kv m0">
+    <dt><%= T('appt_when') %></dt><dd><%= view.date(booking.date, lang) %>, <%= booking.time %></dd>
+    <dt><%= T('office') %></dt><dd><%= view.demoOfficeName(booking.office_id) %>, <%= view.demoOfficeAddress(booking.office_id) %></dd>
+    <dt><%= T('reference') %></dt><dd><code><%= booking.reference %></code></dd>
+  </dl>
+</section>
+<% } %>
+<section class="card" aria-labelledby="dctl-h">
+  <h2 id="dctl-h"><%= T('demo_controls') %></h2>
+  <p class="muted small"><%= T('last_check') %>: <%= view.ts(r.last_check_at) || T('never') %></p>
+  <div class="row">
+    <% const acts = r.status === 'monitoring' ? ['check-now', 'pause', 'cancel'] : r.status === 'paused' ? ['resume', 'cancel'] : r.status === 'action_required' ? ['cancel'] : []; %>
+    <% acts.forEach(a => { %><form method="post" action="/demo/<%= r.id %>/<%= a %>" class="inline"><input type="hidden" name="_csrf" value="<%= csrf %>"><button class="btn <%= a === 'cancel' ? 'danger' : a === 'check-now' ? '' : 'secondary' %>"><%= T('demo_' + a.replace('-', '_')) %></button></form><% }) %>
+    <% if (!acts.length) { %><span class="muted"><%= T('demo_finished') %></span><% } %>
+  </div>
+</section>
+<section class="card" aria-labelledby="dh-h"><h2 id="dh-h"><%= T('history') %></h2><%- include('partials/events', { events }) %></section>
+<%- include('partials/foot') %>

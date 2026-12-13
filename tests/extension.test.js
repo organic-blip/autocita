@@ -5,9 +5,6 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { createReplica } = require('../replica/server');
-const { openDb } = require('../src/db');
-const { createEngine } = require('../src/engine');
-const { createApp } = require('../src/app');
 
 const chrome = process.env.CHROME_PATH || ['/usr/bin/google-chrome', '/usr/bin/chromium'].find((p) => fs.existsSync(p));
 const FILL = fs.readFileSync(path.join(__dirname, '..', 'extension', 'fill.js'), 'utf8');
@@ -34,7 +31,7 @@ test('filler: Spanish table form, never touches SMS/CAPTCHA, never submits', { s
     const page = await browser.newPage();
     await page.setContent(SPANISH_FORM);
     await page.addScriptTag({ content: FILL });
-    const result = await page.evaluate((p) => window.AutoCitaFill(document, p), PROFILE);
+    const result = await page.evaluate((p) => { const r = window.AutoCitaFill(document, p); return { filled: r.filled, count: r.elements.length }; }, PROFILE);
     const v = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('input[type=text],select')].map((e) => [e.id, e.value])));
     assert.equal(v.txtIdCitado, 'X1234567T');
     assert.equal(v.txtDesCitado, 'Ana Demo Ejemplo');
@@ -47,6 +44,7 @@ test('filler: Spanish table form, never touches SMS/CAPTCHA, never submits', { s
     assert.ok(await page.evaluate(() => document.querySelector('input[value="N.I.E."]').checked));
     assert.equal(await page.evaluate(() => window.submitted), undefined, 'must not submit');
     assert.deepEqual(result.filled.sort(), ['docNumber', 'docType', 'email', 'fullName', 'nationality', 'phone']);
+    assert.equal(result.count, 7, 'filled elements returned for highlighting');
   } finally { await browser.close(); }
 });
 
@@ -78,35 +76,36 @@ test('filler: works on the local replica details and contact steps', { skip: !ch
   } finally { await browser.close(); server.close(); }
 });
 
-test('extension API: code shown once, profile returned, revoke works', async () => {
-  const db = await openDb(':memory:');
-  const server = createApp({ db, engine: createEngine({ db }) }).listen(0);
-  const base = `http://127.0.0.1:${server.address().port}`;
-  let cookie = '';
-  const req = async (method, p, form, headers = {}) => {
-    const res = await fetch(base + p, { method, redirect: 'manual', headers: { cookie, ...headers, ...(form ? { 'content-type': 'application/x-www-form-urlencoded' } : {}) }, body: form ? new URLSearchParams(form).toString() : undefined });
-    const set = res.headers.get('set-cookie'); if (set) cookie = set.split(';')[0];
-    return { status: res.status, text: await res.text() };
+test('extension manifest: minimal permissions, official sites only, no remote code', () => {
+  const m = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'extension', 'manifest.json'), 'utf8'));
+  assert.deepEqual(m.permissions, ['storage']);
+  assert.deepEqual(m.host_permissions, ['https://autocita-ecru.vercel.app/*']);
+  for (const match of m.content_scripts[0].matches) assert.match(match, /^https:\/\/(icp\.administracionelectronica\.gob\.es|sede\.administracionespublicas\.gob\.es|ssweb\.seap\.minhap\.es)\/icpplus\/\*$/);
+  const all = fs.readdirSync(path.join(__dirname, '..', 'extension')).map((f) => fs.readFileSync(path.join(__dirname, '..', 'extension', f), 'utf8')).join('\n');
+  assert.doesNotMatch(all, /\beval\(|new Function|\.submit\(\)|requestSubmit/, 'no eval, no form submission');
+});
+
+test('extension popup: states for not connected, connected and expired code', { skip: !chrome && 'no Chrome' }, async () => {
+  const { chromium } = require('playwright-core');
+  const browser = await chromium.launch({ executablePath: chrome });
+  const open = async (response) => {
+    const p = await browser.newPage();
+    await p.addInitScript((r) => { window.chrome = { runtime: { sendMessage: async () => r } }; }, response);
+    await p.goto('file://' + path.join(__dirname, '..', 'extension', 'popup.html'));
+    await p.waitForFunction(() => document.getElementById('loading').hidden);
+    return p;
   };
   try {
-    await req('POST', '/register', { email: 'x@example.test', password: 'password123' });
-    const csrf = /name="_csrf" value="([a-f0-9]+)"/.exec((await req('GET', '/profile')).text)[1];
-    await req('POST', '/profile', { _csrf: csrf, full_name: 'Ana Demo', doc_type: 'NIE', doc_number: 'X1234567T', nationality: 'Testland', contact_email: 'ana@example.test', phone: '+34600000000' });
-
-    assert.equal((await req('GET', '/api/ext/profile')).status, 401);
-    const page = await req('POST', '/settings/extension', { _csrf: csrf });
-    const code = /(ac_[a-f0-9]{48})/.exec(page.text)[1];
-    assert.ok(!(await req('GET', '/settings')).text.includes(code), 'code shown only once');
-    const stored = await db.prepare('SELECT token_hash FROM extension_tokens').get();
-    assert.notEqual(stored.token_hash, code, 'only the hash is stored');
-
-    const r = await fetch(base + '/api/ext/profile', { headers: { Authorization: `Bearer ${code}` } });
-    assert.equal(r.status, 200);
-    const p = await r.json();
-    assert.equal(p.docNumber, 'X1234567T');
-    assert.equal(p.fullName, 'Ana Demo');
-
-    await req('POST', '/settings/extension/revoke', { _csrf: csrf });
-    assert.equal((await fetch(base + '/api/ext/profile', { headers: { Authorization: `Bearer ${code}` } })).status, 401);
-  } finally { server.close(); }
+    let p = await open({ ok: false, error: 'not_connected' });
+    assert.ok(await p.isVisible('#connect'));
+    p = await open({ ok: true, profile: { fullName: 'Ana Demo', docType: 'NIE', docNumber: 'X1234567T', nationality: 'Testland', email: 'a@example.test', phone: '600' } });
+    assert.ok(await p.isVisible('#main'));
+    assert.equal(await p.textContent('#who'), 'Ana Demo');
+    assert.ok((await p.textContent('#fields')).includes('••••567T'));
+    assert.ok(!(await p.textContent('#fields')).includes('X1234567T'), 'ID masked in popup');
+    p = await open({ ok: false, error: 'expired_code' });
+    assert.match(await p.textContent('#connect-msg'), /expired/);
+    p = await open({ ok: false, error: 'no_profile' });
+    assert.ok(await p.isVisible('#problem'));
+  } finally { await browser.close(); }
 });

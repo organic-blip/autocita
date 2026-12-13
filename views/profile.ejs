@@ -1,22 +1,36 @@
-<%- include('partials/head', { title: t('profile') }) %>
-<h1><%= t('profile') %></h1>
-<div class="card form-card">
-  <p class="warn"><%= t('profile_hint') %></p>
-  <% if (error) { %><div class="error"><%= error %></div><% } %>
-  <form method="post" action="/profile" class="stack">
-    <input type="hidden" name="_csrf" value="<%= csrf %>">
-    <label><%= t('full_name') %><input name="full_name" value="<%= p ? p.full_name : '' %>" required maxlength="120"></label>
-    <div class="row gap">
-      <label class="grow"><%= t('doc_type') %><select name="doc_type"><% DOC_TYPES.forEach(d => { %><option <%= p && p.doc_type === d ? 'selected' : '' %>><%= d %></option><% }) %></select></label>
-      <label class="grow"><%= t('doc_number') %><input name="doc_number" autocomplete="off" <%= p ? '' : 'required' %> placeholder="<%= p ? mask(p.doc_last4) : 'X0000000T' %>">
-        <% if (p) { %><span class="small muted"><%= t('stored_as') %> <%= mask(p.doc_last4) %>. <%= t('leave_blank_keep') %></span><% } %></label>
+<%- include('partials/head', { title: T('nav_profile') }) %>
+<% const val = (k) => values[k] || ''; const err = (k) => errors[k] ? `aria-invalid="true" aria-describedby="${k}-error"` : ''; %>
+<div class="page-head"><div><h1><%= T('profile_title') %></h1><p><%= T('profile_sub') %></p></div></div>
+<% if (from === 'welcome') { %><p><a href="/welcome"><%- icon('arrow-left', 16) %> <%= T('back_to_guide') %></a></p><% } %>
+<div class="card form-wide">
+  <div class="alert warning"><%- icon('triangle-alert') %><p><%= T('profile_fictional') %></p></div>
+  <% if (Object.keys(errors).length) { %><div class="alert error" role="alert"><%- icon('circle-x') %><p><%= T('err_fix_below') %></p></div><% } %>
+  <form method="post" action="/profile" class="form" novalidate>
+    <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="from" value="<%= from %>">
+    <div class="field"><label for="full_name"><%= T('full_name') %></label>
+      <input id="full_name" name="full_name" value="<%= val('full_name') %>" required maxlength="120" autocomplete="name" <%- err('full_name') %>>
+      <span class="hint"><%= T('full_name_hint') %></span><%- include('partials/field-error', { msg: errors.full_name, id: 'full_name' }) %></div>
+    <div class="grid grid-2">
+      <div class="field"><label for="doc_type"><%= T('doc_type') %></label>
+        <select id="doc_type" name="doc_type" <%- err('doc_type') %>><% DOC_TYPES.forEach(d => { %><option value="<%= d %>" <%= val('doc_type') === d ? 'selected' : '' %>><%= T('doc_' + d) %></option><% }) %></select>
+        <%- include('partials/field-error', { msg: errors.doc_type, id: 'doc_type' }) %></div>
+      <div class="field"><label for="doc_number"><%= T('doc_number') %></label>
+        <input id="doc_number" name="doc_number" autocomplete="off" spellcheck="false" <%= p ? '' : 'required' %> placeholder="<%= p ? '••••' + p.doc_last4 : 'X0000000T' %>" <%- err('doc_number') %> aria-describedby="doc_number-hint">
+        <span class="hint" id="doc_number-hint"><%= p ? T('doc_number_saved', { masked: '••••' + p.doc_last4 }) : T('doc_number_hint') %></span>
+        <%- include('partials/field-error', { msg: errors.doc_number, id: 'doc_number' }) %></div>
     </div>
-    <label><%= t('nationality') %><input name="nationality" value="<%= p ? p.nationality : '' %>" required maxlength="60"></label>
-    <div class="row gap">
-      <label class="grow"><%= t('contact_email') %><input type="email" name="contact_email" value="<%= p ? p.contact_email : '' %>" required></label>
-      <label class="grow"><%= t('phone') %><input name="phone" value="<%= p ? p.phone : '' %>" required placeholder="+34 600 000 000"></label>
+    <div class="field"><label for="nationality"><%= T('nationality') %></label>
+      <input id="nationality" name="nationality" value="<%= val('nationality') %>" required maxlength="60" autocomplete="country-name" <%- err('nationality') %>>
+      <span class="hint"><%= T('nationality_hint') %></span><%- include('partials/field-error', { msg: errors.nationality, id: 'nationality' }) %></div>
+    <div class="grid grid-2">
+      <div class="field"><label for="contact_email"><%= T('contact_email') %></label>
+        <input id="contact_email" type="email" name="contact_email" value="<%= val('contact_email') %>" required autocomplete="email" <%- err('contact_email') %>>
+        <%- include('partials/field-error', { msg: errors.contact_email, id: 'contact_email' }) %></div>
+      <div class="field"><label for="phone"><%= T('phone') %></label>
+        <input id="phone" type="tel" name="phone" value="<%= val('phone') %>" required placeholder="+34 600 000 000" autocomplete="tel" <%- err('phone') %>>
+        <span class="hint"><%= T('phone_hint') %></span><%- include('partials/field-error', { msg: errors.phone, id: 'phone' }) %></div>
     </div>
-    <button class="btn"><%= t('save') %></button>
+    <div class="form-actions"><span class="muted small"><%- icon('shield-check', 16) %> <%= T('encrypted_note') %></span><button class="btn" type="submit"><%= T('save_profile') %></button></div>
   </form>
 </div>
 <%- include('partials/foot') %>

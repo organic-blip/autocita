@@ -64,7 +64,7 @@
   }
 
   function fill(doc, profile) {
-    const filled = new Set(); const missed = [];
+    const filled = new Set(); const touched = [];
     const fields = [...doc.querySelectorAll('input, select, textarea')].filter(visible);
 
     // Document type (radio buttons or a select)
@@ -72,11 +72,11 @@
     if (docRe) {
       for (const el of fields) {
         if (el.type === 'radio' && docRe.test(`${el.value} ${ownText(el)}`) && !el.checked) {
-          el.click(); filled.add('docType'); break;
+          el.click(); filled.add('docType'); touched.push(el); break;
         }
         if (el.tagName === 'SELECT' && /tipo|document|type/i.test(describe(el))) {
           const opt = [...el.options].find((o) => docRe.test(o.text));
-          if (opt) { setValue(el, opt.value); filled.add('docType'); break; }
+          if (opt) { setValue(el, opt.value); filled.add('docType'); touched.push(el); break; }
         }
       }
     }
@@ -87,14 +87,14 @@
       const key = classify(el, ownText(el)) || classify(el, rowText(el));
       if (!key || (el.tagName === 'SELECT' && key !== 'nationality')) continue;
       if (key === 'nationality' && el.tagName === 'SELECT') {
-        if (selectOption(el, profile.nationality)) filled.add(key); else missed.push(key);
+        if (selectOption(el, profile.nationality)) { filled.add(key); touched.push(el); }
         continue;
       }
       if (el.value && el.value.trim() && key !== 'email') { filled.add(key); continue; } // keep what's already there
       setValue(el, profile[key]);
-      filled.add(key);
+      filled.add(key); touched.push(el);
     }
-    return { filled: [...filled] };
+    return { filled: [...filled], elements: touched };
   }
 
   root.AutoCitaFill = fill;

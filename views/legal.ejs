@@ -1,0 +1,9 @@
+<%- include('partials/head', { title: T(page) }) %>
+<div class="card legal">
+  <% if (!user) { %><a class="brand" href="/login"><%- icon('calendar-check', 24) %> AutoCita</a><% } %>
+  <h1><%= T(page) %></h1>
+  <p class="muted small"><%= T('legal_updated') %></p>
+  <% T(page + '_body').split('\n\n').forEach(block => { if (block.startsWith('## ')) { %><h2><%= block.slice(3) %></h2><% } else { %><p><%= block %></p><% } }) %>
+  <% if (!user) { %><a class="btn secondary" href="/login"><%- icon('arrow-left') %> <%= T('back_to_login') %></a><% } %>
+</div>
+<%- include('partials/foot') %>

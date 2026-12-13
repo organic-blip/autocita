@@ -1,88 +1,63 @@
-# AutoCita (MVP)
+# AutoCita
 
-Immigration appointment booking assistant. **Demo mode only:** it books against a simulated provider and never contacts the live government website. Read [FEASIBILITY.md](FEASIBILITY.md) for why.
+AutoCita helps you prepare for and track Spanish immigration appointments (Cita Previa Extranjería). Customers book on the official website themselves. AutoCita gives them a guided setup, a Chrome extension that fills the official form in one click, appointment tracking, reminders, calendar export and document checklists, in English and Spanish.
 
-## Run
+It does **not** book automatically or check the government site by itself. See [FEASIBILITY.md](FEASIBILITY.md) for why.
+
+## Run locally
 
 Requires Node.js 20+.
 
 ```bash
 npm install
-npm run demo          # http://localhost:3000, checks every 5 seconds
-# or: npm start       # checks every 30 seconds
+npm start            # http://localhost:3000 (data in ./data)
+npm test             # 45+ tests; browser tests need Chrome (set CHROME_PATH if needed)
 ```
 
-1. Create an account. 2. Fill the applicant profile with **fictional** data. 3. New Appointment: choose a province, offices, dates, tick consent. 4. Watch the request page: it checks, finds a slot, books it, shows a **DEMONSTRATION** confirmation, notifies you and stops.
+## Environment variables
 
-Use **Demo scenario** to force an outcome: `available`, `none`, `slot_taken`, `booking_fails`, `verification`, `service_down`, or `random`. "Check now (demo)" runs a check immediately.
+| Name | Needed | Purpose |
+|---|---|---|
+| `DATABASE_URL` / `TURSO_DATABASE_URL` | Production | libSQL URL. Defaults to `file:./data/autocita.db` locally. Vercel's Turso integration sets `TURSO_*`. |
+| `DATABASE_AUTH_TOKEN` / `TURSO_AUTH_TOKEN` | Production | Database token. |
+| `APP_SECRET` | **Recommended** | 32+ random characters, used to encrypt ID numbers. Without it, a key is derived from the database token (legacy). |
+| `CRON_SECRET` | Recommended | Protects `/api/cron`. |
+| `TELEGRAM_BOT_TOKEN` | Optional | Turns on Telegram notifications. |
+| `DEMO_ENABLED` | Optional | Set to `false` to hide the demo simulator. |
+| `CHECK_INTERVAL_SEC` | Optional | Demo simulator check interval. |
 
-## Tests
+## Deploy (Vercel + Turso)
 
-```bash
-npm test
-```
-19 tests. They cover the full HTTP journey, booking, no availability, slot taken, failed booking, verification required, service down with backoff then pause, concurrent checks (no duplicates), invalid confirmations, restart recovery, pause/resume/cancel, encryption at rest, masking, access control, CSRF and data deletion. They also run Playwright against the local replica.
+1. Import the GitHub repo in Vercel and use the preset **Other**. `vercel.json` routes everything to `api/index.js`.
+2. Add the **Turso** integration from Vercel's Storage tab. It sets `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN`.
+3. Add `APP_SECRET` and `CRON_SECRET`.
+4. Push to `main` for production. Other branches get preview URLs.
 
-Replica tests need Chrome/Chromium. Set `CHROME_PATH`, or run `npx playwright install chromium` and remove `executablePath`.
+The tables are created and migrated automatically on first request, and migrations only ever add tables and columns.
 
-## Browser extension (booking helper)
+## Chrome extension
 
-`extension/` is a Chrome extension that fills the applicant's saved details into the official Cita Previa form while the person books. It only types into fields. It never clicks, submits, or touches CAPTCHA or SMS code fields. The applicant does every step and the final confirmation.
-
-Users download it from **Settings → Browser extension**, load it in `chrome://extensions` (Developer mode → Load unpacked), create a connection code in Settings and paste it into the extension. The code is shown once, stored only as a hash, and can be revoked. Rebuild the download with `npm run ext:zip`.
-
-Field matching uses the field labels (Spanish and English). It is tested on sample forms but not against the live government page, so the popup also has copy buttons for each value.
-
-## Local replica and browser automation (feasibility demo)
-
-```bash
-npm run replica                       # replica at http://127.0.0.1:4100
-npm run replica:book                  # Playwright books on the replica; asks you for the SMS code
-# unattended demo: node automation/book-replica.js --verification demo-inbox
-# control the replica: curl "127.0.0.1:4100/admin/scenario?set=none|available|taken|down"
-#                      curl "127.0.0.1:4100/admin/challenge?set=on"
-```
-The automation script refuses any host other than localhost.
-
-## Deploy to Vercel
-
-1. Create a free Turso database (turso.tech). Copy its `libsql://…` URL and an auth token.
-2. Import this GitHub repo in Vercel.
-3. Add these environment variables:
-   - `DATABASE_URL`: the Turso URL
-   - `DATABASE_AUTH_TOKEN`: the Turso token
-   - Optional: `APP_SECRET` (32+ chars; otherwise the encryption key is derived from the database token) and `CRON_SECRET` (otherwise `/api/cron` only accepts Vercel Cron, once a minute)
-4. Deploy.
-
-How checks run on Vercel: there is no always-on worker. Due checks run when the user opens a page (pages auto-refresh every 10 seconds while a request is monitoring), when they press "Check now", and once a day from Vercel Cron (`/api/cron`; the Hobby plan allows daily only). For more frequent checks, call `/api/cron` from any free scheduler with the header `Authorization: Bearer <CRON_SECRET>`.
-
-## Docker
-
-```bash
-docker build -t autocita .
-docker run -p 3000:3000 -e APP_SECRET=$(openssl rand -hex 32) -v autocita-data:/app/data autocita
-```
+The source is in `extension/`. The download (`public/autocita-extension.zip`) is offered in **Settings → Chrome extension**. Rebuild it with `npm run ext:zip`. If you change the icon list, regenerate it with `npm run icons`.
 
 ## Project layout
 
 ```
-src/server.js            entry: web app + background worker
-src/app.js               routes, auth, CSRF, pages
-src/engine.js            monitoring, matching, booking, validation, retries, recovery
-src/providers/demo.js    simulated provider (all appointment states)
-src/providers/index.js   provider registry; authorised provider disabled
-src/notify.js            in-app, email preview, Telegram
-src/security.js          scrypt, AES-256-GCM, tokens, masking
-src/i18n.js              English + Spanish
-replica/ automation/     feasibility replica + Playwright script
-views/ public/           EJS pages and CSS
+api/index.js          Vercel entry          src/app.js         routes, sessions, CSRF
+src/server.js         local entry           src/db.js          schema + additive migrations
+src/vercel.js         lazy app for Vercel   src/security.js    passwords, encryption, rate limits
+src/catalog.js        provinces, procedures src/time.js        time zones, .ics
+src/reminders.js      reminders             src/notify.js      notifications
+src/engine.js         demo simulator        src/providers/     demo provider (authorised = disabled)
+src/i18n.js           EN/ES text            src/icons.js       generated icon set (lucide, ISC)
+views/                EJS pages             public/            CSS, Inter font (OFL), demo.js, extension zip
+extension/            Chrome extension      replica/ automation/  feasibility study tools (local only)
+tests/                node:test suites
 ```
 
-## Decisions and assumptions
-- Express + EJS + built-in SQLite instead of Next.js + Prisma: simpler, no build step, two runtime dependencies. Validation is hand-written instead of Zod for the same reason.
-- Offices and addresses are fictional; procedures are simplified names.
-- Email is preview-only (stored and shown in the app). Telegram sends for real if `TELEGRAM_BOT_TOKEN` and a chat ID are set.
-- Node's SQLite module is marked experimental in Node 22. It works and is tested; swap in `better-sqlite3` if you prefer.
+## Docs
 
-## Acceptance criteria
-All met in demo mode: account, fictional profile, preferences, activation, worker detects a slot, automatic booking, validated demo confirmation, notification, monitoring stops, no duplicates, errors handled, no paid AI APIs, critical workflows tested.
+[AUDIT.md](AUDIT.md) (V1 audit and V2 plan) · [V2-REPORT.md](V2-REPORT.md) · [FEASIBILITY.md](FEASIBILITY.md) · [PRODUCT.md](PRODUCT.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [SECURITY.md](SECURITY.md) · [ROADMAP.md](ROADMAP.md)
+
+## Licences
+
+The Inter font is under the SIL Open Font License (`public/fonts/Inter-LICENSE.txt`). The icons come from lucide (ISC).

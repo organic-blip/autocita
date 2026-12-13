@@ -1,0 +1,80 @@
+<%- include('partials/head', { title: T('new_request_title') }) %>
+<% const labels = ['wiz_step1', 'wiz_step2', 'wiz_step3', 'wiz_step4']; const proc = PROCEDURES.find(p => p.id === v.procedure); const prov = PROVINCES.find(p => p.id === v.province);
+   const err = (k) => errors[k] ? `aria-invalid="true" aria-describedby="${k}-error"` : ''; %>
+<div class="page-head"><div><h1><%= T('new_request_title') %></h1><p><%= T('new_request_sub') %></p></div></div>
+<ol class="stepper" aria-label="<%= T('progress') %>">
+  <% labels.forEach((l, i) => { %><li class="<%= i + 1 < step ? 'done' : '' %>" <%- i + 1 === step ? 'aria-current="step"' : '' %>><span><%= T(l) %></span></li><% }) %>
+</ol>
+<p class="sr-only" role="status"><%= T('step_of', { n: step, total: 4 }) %>: <%= T(labels[step - 1]) %></p>
+<div class="card form-wide">
+  <% if (!hasProfile) { %><div class="alert warning"><%- icon('triangle-alert') %><p><%= T('err_need_profile') %> <a href="/profile"><%= T('nav_profile') %></a></p></div><% } %>
+  <% if (errors.form) { %><div class="alert error" role="alert"><%- icon('circle-x') %><p><%= errors.form %></p></div><% } %>
+  <form method="post" action="/requests/new" class="form" novalidate>
+    <input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="step" value="<%= step %>">
+    <% const keep = (names) => names.forEach(n => { %><input type="hidden" name="<%= n %>" value="<%= v[n] %>"><% }); %>
+
+    <% if (step === 1) { keep(['province', 'office_note', 'date_from', 'date_to', 'time_pref']); %>
+      <fieldset>
+        <legend><%= T('which_procedure') %></legend>
+        <div class="choices">
+          <% PROCEDURES.forEach(p => { %>
+            <label class="choice"><input type="radio" name="procedure" value="<%= p.id %>" <%= v.procedure === p.id ? 'checked' : '' %> required>
+              <span><strong><%= p[lang] %></strong><span><%= p.hint[lang] %></span></span></label>
+          <% }) %>
+        </div>
+        <%- include('partials/field-error', { msg: errors.procedure, id: 'procedure' }) %>
+      </fieldset>
+      <fieldset class="prereq" <%- errors.prereq ? 'aria-describedby="prereq-error"' : '' %>>
+        <legend><%= T('prereq_question') %></legend>
+        <p class="hint"><%= T('prereq_hint') %></p>
+        <label class="check"><input type="checkbox" name="prereq" value="yes" <%= v.prereq === 'yes' ? 'checked' : '' %>> <span><%= T('prereq_yes') %></span></label>
+        <%- include('partials/field-error', { msg: errors.prereq, id: 'prereq' }) %>
+      </fieldset>
+    <% } %>
+
+    <% if (step === 2) { keep(['procedure', 'prereq', 'date_from', 'date_to', 'time_pref']); %>
+      <div class="field"><label for="province"><%= T('province') %></label>
+        <select id="province" name="province" required <%- err('province') %>><option value=""><%= T('choose') %></option>
+          <% PROVINCES.forEach(p => { %><option value="<%= p.id %>" <%= v.province === p.id ? 'selected' : '' %>><%= p.name %></option><% }) %></select>
+        <span class="hint"><%= T('province_hint') %></span><%- include('partials/field-error', { msg: errors.province, id: 'province' }) %></div>
+      <div class="field"><label for="office_note"><%= T('office_note') %> <span class="muted">(<%= T('optional') %>)</span></label>
+        <input id="office_note" name="office_note" value="<%= v.office_note %>" maxlength="120">
+        <span class="hint"><%= v.procedure === 'tie_collection' ? T('office_note_tie') : T('office_note_hint') %></span></div>
+    <% } %>
+
+    <% if (step === 3) { keep(['procedure', 'prereq', 'province', 'office_note']); %>
+      <p class="muted"><%= T('dates_intro') %></p>
+      <div class="grid grid-2">
+        <div class="field"><label for="date_from"><%= T('date_from') %></label><input id="date_from" type="date" name="date_from" value="<%= v.date_from || defaults.from %>" min="<%= defaults.from %>" required <%- err('date_from') %>><%- include('partials/field-error', { msg: errors.date_from, id: 'date_from' }) %></div>
+        <div class="field"><label for="date_to"><%= T('date_to') %></label><input id="date_to" type="date" name="date_to" value="<%= v.date_to || defaults.to %>" min="<%= defaults.from %>" required <%- err('date_to') %>><%- include('partials/field-error', { msg: errors.date_to, id: 'date_to' }) %></div>
+      </div>
+      <fieldset><legend><%= T('time_pref') %></legend>
+        <div class="choices cols-3">
+          <% ['any', 'morning', 'afternoon'].forEach(tp => { %><label class="choice"><input type="radio" name="time_pref" value="<%= tp %>" <%= v.time_pref === tp ? 'checked' : '' %>><span><strong><%= T('tp_' + tp) %></strong><span><%= T('tp_' + tp + '_hint') %></span></span></label><% }) %>
+        </div>
+      </fieldset>
+      <p class="hint"><%- icon('clock', 14) %> <%= prov && prov.tz === 'Atlantic/Canary' ? T('tz_canary_note') : T('tz_madrid_note') %></p>
+    <% } %>
+
+    <% if (step === 4) { keep(['procedure', 'prereq', 'province', 'office_note', 'date_from', 'date_to', 'time_pref']); %>
+      <h2><%= T('review_title') %></h2>
+      <dl class="kv">
+        <dt><%= T('procedure') %></dt><dd><%= proc ? proc[lang] : '' %></dd>
+        <dt><%= T('province') %></dt><dd><%= prov ? prov.name : '' %> <span class="muted small">(<%= prov && prov.tz === 'Atlantic/Canary' ? T('tz_canary') : T('tz_madrid') %>)</span></dd>
+        <% if (v.office_note) { %><dt><%= T('office_note') %></dt><dd><%= v.office_note %></dd><% } %>
+        <dt><%= T('preferred_dates') %></dt><dd><%= view.date(v.date_from, lang) %> – <%= view.date(v.date_to, lang) %></dd>
+        <dt><%= T('time_pref') %></dt><dd><%= T('tp_' + v.time_pref) %></dd>
+        <dt><%= T('booking_method') %></dt><dd><%= T('browser_assisted') %></dd>
+      </dl>
+      <div class="alert info"><%- icon('info') %><p><%= T('how_it_works_short') %></p></div>
+      <div class="field"><label class="check"><input type="checkbox" name="consent" value="yes" <%- errors.consent ? 'aria-invalid="true" aria-describedby="consent-error"' : '' %>> <span><%= T('consent_assisted') %></span></label>
+        <%- include('partials/field-error', { msg: errors.consent, id: 'consent' }) %></div>
+    <% } %>
+
+    <div class="form-actions">
+      <% if (step > 1) { %><button class="btn secondary" type="submit" name="back" value="1" formnovalidate><%- icon('arrow-left') %> <%= T('back') %></button><% } else { %><a class="btn ghost" href="/overview"><%= T('cancel') %></a><% } %>
+      <button class="btn" type="submit"><%= step < 4 ? T('continue') : T('create_request') %> <%- icon(step < 4 ? 'arrow-right' : 'check') %></button>
+    </div>
+  </form>
+</div>
+<%- include('partials/foot') %>

@@ -1,12 +1,21 @@
 {
   "manifest_version": 3,
   "name": "AutoCita Booking Helper",
-  "version": "0.1.0",
-  "description": "Fills your saved AutoCita details into the official Cita Previa Extranjería form. You click through, enter the SMS code and confirm yourself.",
-  "permissions": ["storage"],
-  "host_permissions": ["https://autocita-ecru.vercel.app/*"],
-  "background": { "service_worker": "background.js" },
-  "action": { "default_popup": "popup.html", "default_title": "AutoCita" },
+  "version": "0.2.0",
+  "description": "Fills your saved AutoCita details into the official Cita Previa form when you click. You choose the slot, enter the SMS code and confirm yourself.",
+  "permissions": [
+    "storage"
+  ],
+  "host_permissions": [
+    "https://autocita-ecru.vercel.app/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "AutoCita"
+  },
   "content_scripts": [
     {
       "matches": [
@@ -14,8 +23,14 @@
         "https://sede.administracionespublicas.gob.es/icpplus/*",
         "https://ssweb.seap.minhap.es/icpplus/*"
       ],
-      "js": ["fill.js", "content.js"],
-      "css": ["content.css"]
+      "js": [
+        "fill.js",
+        "content.js"
+      ],
+      "css": [
+        "content.css"
+      ]
     }
-  ]
+  ],
+  "minimum_chrome_version": "114"
 }

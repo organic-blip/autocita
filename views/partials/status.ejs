@@ -1,1 +1,2 @@
-<span class="badge st-<%= s %>"><%= t('st_' + s) %></span>
+<% const colors = { awaiting_booking: 'amber', booked: 'green', completed: 'blue', cancelled: '', monitoring: 'blue', paused: 'amber', booking: 'blue', action_required: 'red', confirmed: 'green', attended: 'blue' }; %>
+<span class="badge <%= colors[s] || '' %>"><%= T('st_' + s) %></span>

@@ -1,29 +1,52 @@
-// Web application (Express + EJS, server-rendered).
+// AutoCita web application (Express 5 + EJS, server-rendered).
 const path = require('node:path');
 const express = require('express');
 const { t, LANGS } = require('./i18n');
-const { hashPassword, verifyPassword, encrypt, decrypt, token, mask } = require('./security');
-const crypto = require('node:crypto');
-const sha256 = (v) => crypto.createHash('sha256').update(v).digest('hex');
-const { PROVINCES, PROCEDURES, OFFICES, findOffice, findProvince, findProcedure } = require('./catalog');
+const { icon } = require('./icons');
+const sec = require('./security');
+const { zonedToUtc, formatDate, relative, ics } = require('./time');
+const { runReminders } = require('./reminders');
+const { notify, telegramEnabled } = require('./notify');
+const C = require('./catalog');
 const { SCENARIOS } = require('./providers/demo');
 
+const PROD = process.env.NODE_ENV === 'production';
+const COOKIE = PROD ? '__Host-sid' : 'sid';
 const SESSION_DAYS = 7;
+const EXT_CODE_DAYS = 90;
 const DOC_TYPES = ['NIE', 'PASSPORT', 'DNI'];
+const DEMO_ENABLED = process.env.DEMO_ENABLED !== 'false';
+const ACTIVE_ASSISTED = "('awaiting_booking','booked')";
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+const TIME_PREFS = { any: ['08:00', '20:00'], morning: ['08:00', '14:00'], afternoon: ['14:00', '20:00'] };
+const PREREQ = ['fingerprints', 'tie_collection'];
+
+const str = (v, max = 200) => String(v ?? '').trim().slice(0, max);
+const todayIn = (tz) => new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(new Date());
+const addDays = (date, n) => new Date(Date.parse(date + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
 
 function parseCookies(header = '') {
-  return Object.fromEntries(header.split(';').map((c) => c.trim().split('=')).filter(([k]) => k)
-    .map(([k, ...v]) => [k, decodeURIComponent(v.join('='))]));
+  const out = {};
+  for (const part of header.split(';')) {
+    const i = part.indexOf('=');
+    if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+  }
+  return out;
 }
 
-// Very small in-memory login limiter (per IP).
-const attempts = new Map();
-function tooManyAttempts(ip) {
-  const now = Date.now();
-  const list = (attempts.get(ip) || []).filter((ts) => now - ts < 15 * 60 * 1000);
-  attempts.set(ip, list);
-  return list.length >= 10;
-}
+// Display helpers used by templates
+const view = {
+  provinceName: (id) => C.findProvince(id)?.name || id,
+  tzLabel: (id, T) => (C.findProvince(id)?.tz === 'Atlantic/Canary' ? T('tz_canary') : T('tz_madrid')),
+  procName: (id, lang) => { const p = C.findProcedure(id); return p ? p[lang] || p.en : id; },
+  demoOfficeName: (id) => C.findDemoOffice(id)?.name || id,
+  demoOfficeAddress: (id) => C.findDemoOffice(id)?.address || '',
+  date: formatDate,
+  ago: relative,
+  ts: (ms) => (ms ? new Date(ms).toISOString().replace('T', ' ').slice(0, 16) + ' UTC' : null),
+};
 
 function createApp({ db, engine }) {
   const app = express();
@@ -32,301 +55,474 @@ function createApp({ db, engine }) {
   app.disable('x-powered-by');
   if (process.env.VERCEL) app.set('trust proxy', 1);
   app.use(express.urlencoded({ extended: false, limit: '20kb' }));
-  app.use('/static', express.static(path.join(__dirname, '..', 'public')));
 
-  // Security headers
-  app.use(async (req, res, next) => {
+  app.use((req, res, next) => {
     res.set({
-      'Content-Security-Policy': "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; form-action 'self'; frame-ancestors 'none'",
+      'Content-Security-Policy': "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'",
       'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'X-Frame-Options': 'DENY',
+      'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=()',
+      ...(PROD ? { 'Strict-Transport-Security': 'max-age=31536000; includeSubDomains' } : {}),
     });
     next();
   });
+  app.use('/static', express.static(path.join(__dirname, '..', 'public'), { maxAge: PROD ? '1h' : 0 }));
 
-  // Session + CSRF + language
+  // ---------- Session, CSRF, locals ----------
+  const setCookie = (res, value, maxAge) =>
+    res.append('Set-Cookie', `${COOKIE}=${value}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge}${PROD ? '; Secure' : ''}`);
+
   app.use(async (req, res, next) => {
-    const sid = parseCookies(req.headers.cookie).sid;
+    const sid = parseCookies(req.headers.cookie)[COOKIE];
     req.user = null;
     if (sid) {
-      const s = await db.prepare('SELECT * FROM sessions WHERE token = ? AND expires_at > ?').get(sid, Date.now());
+      const s = await db.prepare('SELECT * FROM sessions WHERE token = ? AND expires_at > ?').get(sec.sha256(sid), Date.now());
       if (s) { req.session = s; req.user = await db.prepare('SELECT * FROM users WHERE id = ?').get(s.user_id); }
     }
-    const lang = req.user?.language || (LANGS.includes(req.query.lang) ? req.query.lang : 'en');
-    res.locals.lang = lang;
-    res.locals.t = (k, v) => t(lang, k, v);
-    res.locals.user = req.user;
-    res.locals.csrf = req.session?.csrf || '';
-    res.locals.path = req.path;
-    res.locals.flash = req.query.ok ? t(lang, req.query.ok) : null;
-    // Login/register run before a session exists: protected by SameSite=Lax cookies instead.
-    const preAuth = ['/login', '/register'].includes(req.path);
-    if (req.method === 'POST' && req.session && !preAuth && req.body?._csrf !== req.session.csrf) {
-      return res.status(403).render('error', { message: 'This form expired. Please go back, refresh the page and try again.' });
+    const lang = req.user?.language || (LANGS.includes(req.query.lang) ? req.query.lang : (/^es\b/i.test(req.headers['accept-language'] || '') ? 'es' : 'en'));
+    const T = (k, v) => t(lang, k, v);
+    Object.assign(res.locals, {
+      lang, LANGS, user: req.user, csrf: req.session?.csrf || '', path: req.path, icon, view, T, t: T,
+      flash: /^[a-z_]{1,40}$/.test(req.query.ok || '') ? T(`ok_${req.query.ok}`) : null,
+      unread: 0, demoEnabled: DEMO_ENABLED,
+    });
+    if (req.method === 'POST' && !['/login', '/register'].includes(req.path) && !req.path.startsWith('/api/')) {
+      if (!req.session) return res.status(403).render('error', { title: T('err_signed_out'), message: T('err_signed_out_body') });
+      if (req.body?._csrf !== req.session.csrf) return res.status(403).render('error', { title: T('err_expired'), message: T('err_expired_body') });
     }
-    if (req.method === 'POST' && !req.session && !['/login', '/register'].includes(req.path)) {
-      return res.status(403).send('Not signed in');
-    }
-    // Serverless-friendly worker: run this user's due checks when they view a page.
-    if (req.user && req.method === 'GET' && !req.path.startsWith('/static')) {
-      await engine.tick({ userId: req.user.id, limit: 5 });
+    if (req.user && req.method === 'GET' && !req.path.startsWith('/api/')) {
+      // Serverless-friendly background work for this user (demo checks, reminders).
+      if (DEMO_ENABLED) await engine.tick({ userId: req.user.id, limit: 5 });
+      await runReminders(db, { userId: req.user.id });
+      res.locals.unread = (await db.prepare("SELECT COUNT(*) AS c FROM notifications WHERE user_id = ? AND channel = 'inapp' AND read = 0").get(req.user.id)).c;
     }
     next();
   });
 
   const auth = (req, res, next) => (req.user ? next() : res.redirect('/login'));
-  const ownRequest = async (req, res, next) => {
-    const r = await db.prepare('SELECT * FROM requests WHERE id = ? AND user_id = ?').get(Number(req.params.id), req.user.id);
-    if (!r) return res.status(404).render('error', { message: 'Not found' });
-    req.apptRequest = r; next();
-  };
+  const log = (userId, requestId, type, detail = null) =>
+    db.prepare('INSERT INTO events (user_id, request_id, type, detail) VALUES (?,?,?,?)').run(userId, requestId, type, detail);
+  const notFound = (res) => res.status(404).render('error', { title: res.locals.T('err_not_found'), message: res.locals.T('err_not_found_body') });
 
   async function startSession(res, userId) {
-    const sid = token();
+    const sid = sec.token();
     await db.prepare('INSERT INTO sessions (token, user_id, csrf, expires_at) VALUES (?,?,?,?)')
-      .run(sid, userId, token(16), Date.now() + SESSION_DAYS * 86400000);
-    const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
-    res.set('Set-Cookie', `sid=${sid}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_DAYS * 86400}${secure}`);
+      .run(sec.sha256(sid), userId, sec.token(16), Date.now() + SESSION_DAYS * 86400000);
+    setCookie(res, sid, SESSION_DAYS * 86400);
   }
 
-  // Helpers for views
-  const view = {
-    officeName: (id) => findOffice(id)?.name || id,
-    officeAddress: (id) => findOffice(id)?.address || '',
-    provinceName: (id) => findProvince(id)?.name || id,
-    procName: (id, lang) => { const p = findProcedure(id); return p ? p[lang] || p.en : id; },
-    fmtTs: (ms) => (ms ? new Date(ms).toISOString().replace('T', ' ').slice(0, 19) + ' UTC' : null),
-  };
-  app.locals.view = view;
+  // ---------- Shared data ----------
+  async function state(userId) {
+    const [profile, ext, active, confirmed, upcoming] = await Promise.all([
+      db.prepare('SELECT * FROM profiles WHERE user_id = ?').get(userId),
+      db.prepare('SELECT * FROM extension_tokens WHERE user_id = ? AND (expires_at IS NULL OR expires_at > ?)').get(userId, Date.now()),
+      db.prepare(`SELECT * FROM requests WHERE user_id = ? AND mode = 'assisted' AND status IN ${ACTIVE_ASSISTED} ORDER BY id DESC LIMIT 1`).get(userId),
+      db.prepare("SELECT COUNT(*) AS c FROM bookings b JOIN requests r ON r.id = b.request_id WHERE r.user_id = ? AND r.mode = 'assisted' AND b.status IN ('confirmed','attended')").get(userId),
+      db.prepare("SELECT b.*, r.procedure, r.province FROM bookings b JOIN requests r ON r.id = b.request_id WHERE r.user_id = ? AND r.mode = 'assisted' AND b.status = 'confirmed' ORDER BY b.date, b.time").all(userId),
+    ]);
+    const nextUp = upcoming.find((b) => zonedToUtc(b.date, b.time, b.timezone) > Date.now()) || null;
+    const steps = { profile: !!profile, request: !!active || confirmed.c > 0, extension: !!ext, booked: confirmed.c > 0 };
+    let next;
+    if (!steps.profile) next = { key: 'next_profile', href: '/profile?from=welcome', label: 'next_profile_btn' };
+    else if (!active && !nextUp) next = { key: 'next_request', href: '/requests/new', label: 'next_request_btn' };
+    else if (!steps.extension) next = { key: 'next_extension', href: '/settings#extension', label: 'next_extension_btn' };
+    else if (active?.status === 'awaiting_booking') next = { key: 'next_book', href: `/requests/${active.id}`, label: 'next_book_btn' };
+    else next = { key: 'next_prepare', href: `/requests/${(nextUp || active).request_id || active.id}`, label: 'next_prepare_btn' };
+    return { profile, ext, active, confirmedCount: confirmed.c, nextUp, steps, next };
+  }
 
-  // ---------- Auth ----------
+  const eventsFor = (userId, limit) => db.prepare(`SELECT e.*, r.mode FROM events e LEFT JOIN requests r ON r.id = e.request_id
+    WHERE e.user_id = ? ORDER BY e.id DESC LIMIT ?`).all(userId, limit);
+
+  // ---------- Public pages ----------
   app.get('/', (req, res) => res.redirect(req.user ? '/overview' : '/login'));
-  app.get('/login', (req, res) => req.user ? res.redirect('/overview') : res.render('login', { error: null, email: '' }));
+  app.get('/privacy', (req, res) => res.render('legal', { page: 'privacy' }));
+  app.get('/terms', (req, res) => res.render('legal', { page: 'terms' }));
+  app.get('/forgot', (req, res) => res.render('forgot'));
+
+  app.get('/login', (req, res) => (req.user ? res.redirect('/overview') : res.render('login', { error: null, email: '' })));
   app.post('/login', async (req, res) => {
-    const ip = req.ip;
-    if (tooManyAttempts(ip)) return res.status(429).render('login', { error: 'Too many attempts. Try again later.', email: '' });
-    const email = String(req.body.email || '').trim().toLowerCase();
-    const u = await db.prepare('SELECT * FROM users WHERE email = ?').get(email);
-    if (!u || !verifyPassword(String(req.body.password || ''), u.password_hash)) {
-      attempts.get(ip).push(Date.now());
-      return res.status(400).render('login', { error: res.locals.t('invalid_login'), email });
+    const T = res.locals.T;
+    const email = str(req.body.email, 254).toLowerCase();
+    if (await sec.rateLimited(db, `login:ip:${req.ip}`, 20, 15 * 60000) || await sec.rateLimited(db, `login:email:${email}`, 8, 15 * 60000)) {
+      return res.status(429).render('login', { error: T('err_too_many'), email });
     }
+    const u = await db.prepare('SELECT * FROM users WHERE email = ?').get(email);
+    const ok = sec.verifyPassword(String(req.body.password || ''), u ? u.password_hash : sec.DUMMY_HASH);
+    if (!u || !ok) return res.status(400).render('login', { error: T('err_login'), email });
     await startSession(res, u.id);
     res.redirect('/overview');
   });
-  app.get('/register', (req, res) => req.user ? res.redirect('/overview') : res.render('register', { error: null, email: '' }));
+
+  app.get('/register', (req, res) => (req.user ? res.redirect('/overview') : res.render('register', { errors: {}, email: '' })));
   app.post('/register', async (req, res) => {
-    const email = String(req.body.email || '').trim().toLowerCase();
+    const T = res.locals.T;
+    const email = str(req.body.email, 254).toLowerCase();
     const pw = String(req.body.password || '');
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).render('register', { error: res.locals.t('err_required'), email });
-    if (pw.length < 8) return res.status(400).render('register', { error: res.locals.t('pw_short'), email });
-    if (await db.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) return res.status(400).render('register', { error: res.locals.t('email_taken'), email });
-    const lang = res.locals.lang;
-    const r = await db.prepare('INSERT INTO users (email, password_hash, language) VALUES (?,?,?)').run(email, hashPassword(pw), lang);
+    const errors = {};
+    if (!EMAIL_RE.test(email)) errors.email = T('err_email');
+    if (pw.length < 10 || pw.length > 200) errors.password = T('err_password_len');
+    if (req.body.terms !== 'yes') errors.terms = T('err_terms');
+    if (!Object.keys(errors).length && await sec.rateLimited(db, `register:ip:${req.ip}`, 10, 3600000)) errors.email = T('err_too_many');
+    if (!Object.keys(errors).length && await db.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) errors.email = T('err_email_taken');
+    if (Object.keys(errors).length) return res.status(400).render('register', { errors, email });
+    const r = await db.prepare("INSERT INTO users (email, password_hash, language, notify_email, terms_accepted_at) VALUES (?,?,?,0,datetime('now'))")
+      .run(email, sec.hashPassword(pw), res.locals.lang);
     await startSession(res, r.lastInsertRowid);
-    res.redirect('/profile');
+    res.redirect('/welcome');
   });
+
   app.post('/logout', auth, async (req, res) => {
     await db.prepare('DELETE FROM sessions WHERE token = ?').run(req.session.token);
-    res.set('Set-Cookie', 'sid=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0');
+    setCookie(res, '', 0);
     res.redirect('/login');
   });
 
-  // ---------- Overview ----------
+  // ---------- Onboarding and dashboard ----------
+  app.get('/welcome', auth, async (req, res) => res.render('welcome', await state(req.user.id)));
   app.get('/overview', auth, async (req, res) => {
-    const uid = req.user.id;
-    const active = await db.prepare("SELECT * FROM requests WHERE user_id = ? AND status IN ('monitoring','paused','booking','action_required') ORDER BY id DESC LIMIT 1").get(uid);
-    const latestBooked = await db.prepare("SELECT r.*, b.reference, b.office_id, b.date, b.time, b.is_demo FROM requests r JOIN bookings b ON b.request_id = r.id WHERE r.user_id = ? ORDER BY b.id DESC LIMIT 1").get(uid);
-    const events = await db.prepare('SELECT * FROM events WHERE user_id = ? ORDER BY id DESC LIMIT 8').all(uid);
-    const notes = await db.prepare('SELECT * FROM notifications WHERE user_id = ? ORDER BY id DESC LIMIT 6').all(uid);
-    res.render('overview', { active, latestBooked, events, notes, autoRefresh: !!active && ['monitoring', 'booking'].includes(active.status) });
+    const st = await state(req.user.id);
+    res.render('overview', { ...st, events: await eventsFor(req.user.id, 6), telegram: telegramEnabled() && !!req.user.notify_telegram && !!req.user.telegram_chat_id });
   });
 
-  // ---------- Profile ----------
+  // ---------- Applicant profile ----------
   app.get('/profile', auth, async (req, res) => {
     const p = await db.prepare('SELECT * FROM profiles WHERE user_id = ?').get(req.user.id);
-    res.render('profile', { p, DOC_TYPES, error: null, mask });
+    res.render('profile', { p, DOC_TYPES, errors: {}, values: p || {}, from: req.query.from === 'welcome' ? 'welcome' : '' });
   });
   app.post('/profile', auth, async (req, res) => {
-    const b = Object.fromEntries(['full_name', 'doc_type', 'doc_number', 'nationality', 'contact_email', 'phone']
-      .map((k) => [k, String(req.body[k] || '').trim()]));
+    const T = res.locals.T;
+    const v = {};
+    for (const k of ['full_name', 'doc_type', 'nationality', 'contact_email', 'phone']) v[k] = str(req.body[k], 120);
+    const docNumber = str(req.body.doc_number, 30).toUpperCase().replace(/[\s-]/g, '');
     const existing = await db.prepare('SELECT * FROM profiles WHERE user_id = ?').get(req.user.id);
-    const docNumber = b.doc_number.toUpperCase().replace(/\s/g, '');
-    const valid = b.full_name.length >= 2 && b.full_name.length <= 120 && DOC_TYPES.includes(b.doc_type)
-      && (docNumber ? /^[A-Z0-9]{5,20}$/.test(docNumber) : !!existing)
-      && b.nationality.length >= 2 && b.nationality.length <= 60
-      && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(b.contact_email) && /^\+?[0-9 ]{6,20}$/.test(b.phone);
-    if (!valid) return res.status(400).render('profile', { p: existing, DOC_TYPES, error: res.locals.t('err_required'), mask });
-    const enc = docNumber ? encrypt(docNumber) : existing.doc_number_enc;
+    const errors = {};
+    if (v.full_name.length < 2) errors.full_name = T('err_full_name');
+    if (!DOC_TYPES.includes(v.doc_type)) errors.doc_type = T('err_required');
+    if (docNumber ? !/^[A-Z0-9]{5,20}$/.test(docNumber) : !existing) errors.doc_number = T('err_doc_number');
+    if (v.nationality.length < 2) errors.nationality = T('err_required');
+    if (!EMAIL_RE.test(v.contact_email)) errors.contact_email = T('err_email');
+    if (!/^\+?[0-9 ]{6,20}$/.test(v.phone)) errors.phone = T('err_phone');
+    const from = req.body.from === 'welcome' ? 'welcome' : '';
+    if (Object.keys(errors).length) return res.status(400).render('profile', { p: existing, DOC_TYPES, errors, values: v, from });
+    let enc = existing?.doc_number_enc;
+    if (docNumber) enc = sec.encrypt(docNumber);
+    else if (sec.needsReencrypt(enc)) enc = sec.encrypt(sec.decrypt(enc));
     const last4 = docNumber ? docNumber.slice(-4) : existing.doc_last4;
     await db.prepare(`INSERT INTO profiles (user_id, full_name, doc_type, doc_number_enc, doc_last4, nationality, contact_email, phone)
       VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET full_name=excluded.full_name, doc_type=excluded.doc_type,
       doc_number_enc=excluded.doc_number_enc, doc_last4=excluded.doc_last4, nationality=excluded.nationality,
       contact_email=excluded.contact_email, phone=excluded.phone, updated_at=datetime('now')`)
-      .run(req.user.id, b.full_name, b.doc_type, enc, last4, b.nationality, b.contact_email, b.phone);
-    res.redirect('/profile?ok=saved');
+      .run(req.user.id, v.full_name, v.doc_type, enc, last4, v.nationality, v.contact_email, v.phone);
+    await log(req.user.id, null, 'profile_saved');
+    res.redirect(from ? '/welcome?ok=saved' : '/profile?ok=saved');
   });
 
-  // ---------- New request ----------
-  const today = () => new Date().toISOString().slice(0, 10);
-  const plusDays = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
-  const formDefaults = () => ({ province: 'madrid', procedure: 'fingerprints', offices: [], date_from: today(), date_to: plusDays(60), time_from: '09:00', time_to: '14:00', demo_scenario: 'random' });
-  const renderNew = async (res, form, error, status = 200) => res.status(status).render('new', {
-    form, error, PROVINCES, PROCEDURES, OFFICES, SCENARIOS,
-    hasProfile: !!await db.prepare('SELECT 1 FROM profiles WHERE user_id = ?').get(res.locals.user.id),
-  });
-  app.get('/requests/new', auth, async (req, res) => renderNew(res, formDefaults(), null));
-  app.post('/requests/new', auth, async (req, res) => {
-    const T = res.locals.t;
-    const f = {
-      province: String(req.body.province || ''), procedure: String(req.body.procedure || ''),
-      offices: [].concat(req.body.offices || []).map(String),
-      date_from: String(req.body.date_from || ''), date_to: String(req.body.date_to || ''),
-      time_from: String(req.body.time_from || ''), time_to: String(req.body.time_to || ''),
-      demo_scenario: SCENARIOS.includes(req.body.demo_scenario) ? req.body.demo_scenario : 'random',
+  // ---------- Appointment requests (assisted booking) ----------
+  // Guided wizard: values travel in hidden fields and are validated at every step.
+  function wizardValues(body) {
+    return {
+      procedure: str(body.procedure, 40), province: str(body.province, 40), office_note: str(body.office_note, 120),
+      prereq: str(body.prereq, 3), date_from: str(body.date_from, 10), date_to: str(body.date_to, 10),
+      time_pref: TIME_PREFS[body.time_pref] ? body.time_pref : 'any',
     };
-    if (!await db.prepare('SELECT 1 FROM profiles WHERE user_id = ?').get(req.user.id)) return await renderNew(res, f, T('need_profile'), 400);
-    const dateRe = /^\d{4}-\d{2}-\d{2}$/, timeRe = /^\d{2}:\d{2}$/;
-    if (!findProvince(f.province) || !findProcedure(f.procedure) || !dateRe.test(f.date_from) || !dateRe.test(f.date_to)
-      || !timeRe.test(f.time_from) || !timeRe.test(f.time_to)) return await renderNew(res, f, T('err_required'), 400);
-    const validOffices = OFFICES[f.province].map((o) => o.id);
-    f.offices = f.offices.filter((o) => validOffices.includes(o));
-    if (!f.offices.length) return await renderNew(res, f, T('err_offices'), 400);
-    if (f.date_to < f.date_from || f.time_to < f.time_from) return await renderNew(res, f, T('err_dates'), 400);
-    if (req.body.consent !== 'yes') return await renderNew(res, f, T('err_consent'), 400);
-    const dup = await db.prepare("SELECT 1 FROM requests WHERE user_id = ? AND procedure = ? AND status IN ('monitoring','paused','booking','action_required')").get(req.user.id, f.procedure);
-    if (dup) return await renderNew(res, f, T('err_active_exists'), 400);
-    const r = await db.prepare(`INSERT INTO requests (user_id, province, procedure, offices, date_from, date_to, time_from, time_to,
-      provider, demo_scenario, status, consent_at) VALUES (?,?,?,?,?,?,?,?, 'demo', ?, 'monitoring', datetime('now'))`)
-      .run(req.user.id, f.province, f.procedure, JSON.stringify(f.offices), f.date_from, f.date_to, f.time_from, f.time_to, f.demo_scenario);
-    await engine.activate(await db.prepare('SELECT * FROM requests WHERE id = ?').get(r.lastInsertRowid));
-    res.redirect(`/requests/${r.lastInsertRowid}`);
+  }
+  function validateUpTo(step, v, T) {
+    const e = {};
+    if (!C.findProcedure(v.procedure)) e.procedure = T('err_choose_procedure');
+    else if (PREREQ.includes(v.procedure) && v.prereq !== 'yes') e.prereq = T(`err_prereq_${v.procedure}`);
+    if (step >= 2 && !C.findProvince(v.province)) e.province = T('err_choose_province');
+    if (step >= 3) {
+      const today = todayIn('Europe/Madrid');
+      if (!DATE_RE.test(v.date_from) || v.date_from < today) e.date_from = T('err_date_from');
+      else if (!DATE_RE.test(v.date_to) || v.date_to < v.date_from) e.date_to = T('err_date_to');
+      else if (v.date_to > addDays(today, 365)) e.date_to = T('err_date_far');
+    }
+    return e;
+  }
+  const renderWizard = async (req, res, step, v, errors = {}, status = 200) => res.status(status).render('request-new', {
+    step, v, errors, PROVINCES: C.PROVINCES, PROCEDURES: C.PROCEDURES, PREREQ,
+    hasProfile: !!(await db.prepare('SELECT 1 FROM profiles WHERE user_id = ?').get(req.user.id)),
+    defaults: { from: todayIn('Europe/Madrid'), to: addDays(todayIn('Europe/Madrid'), 60) },
   });
 
-  // ---------- Requests ----------
+  app.get('/requests/new', auth, (req, res) => renderWizard(req, res, 1, wizardValues({})));
+  app.post('/requests/new', auth, async (req, res) => {
+    const T = res.locals.T;
+    const v = wizardValues(req.body);
+    const step = Math.min(Math.max(parseInt(req.body.step, 10) || 1, 1), 4);
+    if (req.body.back) return renderWizard(req, res, Math.max(step - 1, 1), v);
+    const errors = validateUpTo(step, v, T);
+    if (Object.keys(errors).length) {
+      const firstBad = errors.procedure || errors.prereq ? 1 : errors.province ? 2 : 3;
+      return renderWizard(req, res, Math.min(step, firstBad), v, errors, 400);
+    }
+    if (step < 4) return renderWizard(req, res, step + 1, v);
+
+    if (!(await db.prepare('SELECT 1 FROM profiles WHERE user_id = ?').get(req.user.id))) return renderWizard(req, res, 4, v, { form: T('err_need_profile') }, 400);
+    if (req.body.consent !== 'yes') return renderWizard(req, res, 4, v, { consent: T('err_consent') }, 400);
+    const dup = await db.prepare(`SELECT id FROM requests WHERE user_id = ? AND mode = 'assisted' AND procedure = ? AND status IN ${ACTIVE_ASSISTED}`).get(req.user.id, v.procedure);
+    if (dup) return renderWizard(req, res, 4, v, { form: T('err_active_exists') }, 400);
+    const [tf, tt] = TIME_PREFS[v.time_pref];
+    const r = await db.prepare(`INSERT INTO requests (user_id, mode, province, procedure, offices, office_note, answers, date_from, date_to, time_from, time_to,
+      provider, status, consent_at) VALUES (?, 'assisted', ?, ?, '[]', ?, ?, ?, ?, ?, ?, 'none', 'awaiting_booking', datetime('now'))`)
+      .run(req.user.id, v.province, v.procedure, v.office_note || null, JSON.stringify({ prereq: v.prereq || null, time_pref: v.time_pref }), v.date_from, v.date_to, tf, tt);
+    await log(req.user.id, r.lastInsertRowid, 'request_created');
+    await notify(db, req.user.id, 'request_created', { procedure: view.procName(v.procedure, res.locals.lang), province: view.provinceName(v.province) });
+    res.redirect(`/requests/${r.lastInsertRowid}?ok=request_created`);
+  });
+
   app.get('/requests', auth, async (req, res) => {
-    const rows = await db.prepare('SELECT * FROM requests WHERE user_id = ? ORDER BY id DESC').all(req.user.id);
-    res.render('requests', { rows });
+    const tab = req.query.tab === 'past' ? 'past' : 'active';
+    const rows = await db.prepare(`SELECT r.*, b.date AS b_date, b.time AS b_time, b.status AS b_status FROM requests r
+      LEFT JOIN bookings b ON b.request_id = r.id WHERE r.user_id = ? AND r.mode = 'assisted'
+      AND r.status ${tab === 'active' ? 'IN' : 'NOT IN'} ${ACTIVE_ASSISTED} ORDER BY r.id DESC`).all(req.user.id);
+    res.render('requests', { rows, tab });
   });
-  app.get('/requests/:id', auth, ownRequest, async (req, res) => {
-    const r = req.apptRequest;
+
+  const ownAssisted = async (req, res, next) => {
+    const r = await db.prepare("SELECT * FROM requests WHERE id = ? AND user_id = ? AND mode = 'assisted'").get(Number(req.params.id) || 0, req.user.id);
+    if (!r) return notFound(res);
+    req.appt = r; next();
+  };
+  async function renderRequest(res, r, extra = {}, status = 200) {
     const booking = await db.prepare('SELECT * FROM bookings WHERE request_id = ?').get(r.id);
-    const events = await db.prepare('SELECT * FROM events WHERE request_id = ? ORDER BY id DESC LIMIT 30').all(r.id);
-    res.render('request', { r, booking, events, autoRefresh: ['monitoring', 'booking'].includes(r.status) });
-  });
-  for (const action of ['pause', 'resume', 'cancel']) {
-    app.post(`/requests/:id/${action}`, auth, ownRequest, async (req, res) => {
-      await engine[action](req.apptRequest.id);
-      res.redirect(req.body.back === 'overview' ? '/overview' : `/requests/${req.apptRequest.id}`);
+    const province = C.findProvince(r.province);
+    res.status(status).render('request', {
+      r, booking, province, proc: C.findProcedure(r.procedure), errors: {}, values: {},
+      events: await db.prepare("SELECT e.*, 'assisted' AS mode FROM events e WHERE request_id = ? ORDER BY id DESC LIMIT 20").all(r.id),
+      isPast: booking ? zonedToUtc(booking.date, booking.time, booking.timezone) < Date.now() : false,
+      officialUrl: C.OFFICIAL_URL, today: todayIn(province.tz), ...extra,
     });
   }
-  // Demo only: run a check immediately instead of waiting for the schedule.
-  app.post('/requests/:id/check-now', auth, ownRequest, async (req, res) => {
-    if (req.apptRequest.provider === 'demo') await engine.checkRequest(req.apptRequest.id);
-    res.redirect(`/requests/${req.apptRequest.id}`);
+  app.get('/requests/:id', auth, ownAssisted, (req, res) => renderRequest(res, req.appt));
+
+  app.post('/requests/:id/booking', auth, ownAssisted, async (req, res) => {
+    const T = res.locals.T;
+    const r = req.appt;
+    const province = C.findProvince(r.province);
+    const v = { date: str(req.body.date, 10), time: str(req.body.time, 5), office_name: str(req.body.office_name, 120), address: str(req.body.address, 200), reference: str(req.body.reference, 40) };
+    const errors = {};
+    if (!DATE_RE.test(v.date) || v.date < todayIn(province.tz)) errors.date = T('err_booking_date');
+    if (!TIME_RE.test(v.time)) errors.time = T('err_booking_time');
+    if (v.office_name.length < 2) errors.office_name = T('err_required');
+    if (!/^[A-Za-z0-9-]{3,40}$/.test(v.reference)) errors.reference = T('err_reference');
+    if (r.status !== 'awaiting_booking') errors.form = T('err_already_booked');
+    if (Object.keys(errors).length) return renderRequest(res, r, { errors, values: v }, 400);
+    // Atomic: only one booking per request.
+    const claimed = (await db.prepare("UPDATE requests SET status = 'booked' WHERE id = ? AND status = 'awaiting_booking'").run(r.id)).changes === 1;
+    if (claimed) {
+      await db.prepare(`INSERT INTO bookings (request_id, reference, office_id, office_name, address, date, time, timezone, is_demo, source, status)
+        VALUES (?, ?, '', ?, ?, ?, ?, ?, 0, 'customer', 'confirmed')`).run(r.id, v.reference, v.office_name, v.address || null, v.date, v.time, province.tz);
+      await log(req.user.id, r.id, 'booking_recorded', `${v.date} ${v.time}`);
+      await notify(db, req.user.id, 'booking_recorded', { procedure: view.procName(r.procedure, res.locals.lang), date: formatDate(v.date, res.locals.lang), time: v.time, office: v.office_name });
+    }
+    res.redirect(`/requests/${r.id}?ok=booking_recorded`);
   });
 
-  // ---------- Activity ----------
-  app.get('/activity', auth, async (req, res) => {
-    const events = await db.prepare('SELECT * FROM events WHERE user_id = ? ORDER BY id DESC LIMIT 200').all(req.user.id);
-    res.render('activity', { events });
+  app.post('/requests/:id/booking/status', auth, ownAssisted, async (req, res) => {
+    const to = { attended: 'attended', cancelled: 'cancelled' }[req.body.status];
+    if (!to) return notFound(res);
+    const changed = (await db.prepare("UPDATE bookings SET status = ? WHERE request_id = ? AND status = 'confirmed'").run(to, req.appt.id)).changes === 1;
+    if (changed) {
+      await db.prepare('UPDATE requests SET status = ? WHERE id = ?').run(to === 'attended' ? 'completed' : 'cancelled', req.appt.id);
+      await log(req.user.id, req.appt.id, to === 'attended' ? 'booking_attended' : 'booking_cancelled');
+    }
+    res.redirect(`/requests/${req.appt.id}`);
+  });
+
+  app.post('/requests/:id/cancel', auth, ownAssisted, async (req, res) => {
+    const changed = (await db.prepare("UPDATE requests SET status = 'cancelled' WHERE id = ? AND status = 'awaiting_booking'").run(req.appt.id)).changes === 1;
+    if (changed) await log(req.user.id, req.appt.id, 'request_cancelled');
+    res.redirect('/requests?tab=past');
+  });
+
+  app.get('/requests/:id/calendar.ics', auth, ownAssisted, async (req, res) => {
+    const b = await db.prepare("SELECT * FROM bookings WHERE request_id = ? AND status = 'confirmed'").get(req.appt.id);
+    if (!b) return notFound(res);
+    const { T, lang } = res.locals;
+    res.set({ 'Content-Type': 'text/calendar; charset=utf-8', 'Content-Disposition': 'attachment; filename="autocita-appointment.ics"', 'Cache-Control': 'no-store' });
+    res.send(ics({
+      uid: `autocita-${b.id}@autocita`, date: b.date, time: b.time, tz: b.timezone,
+      summary: `${T('ics_title')}: ${view.procName(req.appt.procedure, lang)}`,
+      location: [b.office_name, b.address].filter(Boolean).join(', '),
+      description: `${T('reference')}: ${b.reference}\n${T('ics_bring')}`,
+    }));
+  });
+
+  // ---------- Activity and notifications ----------
+  app.get('/activity', auth, async (req, res) => res.render('activity', { events: await eventsFor(req.user.id, 200) }));
+  app.get('/notifications', auth, async (req, res) => {
+    const notes = await db.prepare("SELECT * FROM notifications WHERE user_id = ? AND channel = 'inapp' ORDER BY id DESC LIMIT 100").all(req.user.id);
+    res.render('notifications', { notes });
+  });
+  app.post('/notifications/read', auth, async (req, res) => {
+    await db.prepare('UPDATE notifications SET read = 1 WHERE user_id = ?').run(req.user.id);
+    res.redirect('/notifications');
   });
 
   // ---------- Settings ----------
   const settingsView = async (req, extra = {}) => ({
-    LANGS,
-    extConnected: !!(await db.prepare('SELECT 1 FROM extension_tokens WHERE user_id = ?').get(req.user.id)),
-    newCode: null,
-    ...extra,
+    ext: await db.prepare('SELECT * FROM extension_tokens WHERE user_id = ?').get(req.user.id),
+    sessionsCount: (await db.prepare('SELECT COUNT(*) AS c FROM sessions WHERE user_id = ? AND expires_at > ?').get(req.user.id, Date.now())).c,
+    telegramAvailable: telegramEnabled(), newCode: null, errors: {}, ...extra,
   });
   app.get('/settings', auth, async (req, res) => res.render('settings', await settingsView(req)));
+  app.post('/settings', auth, async (req, res) => {
+    const lang = LANGS.includes(req.body.language) ? req.body.language : 'en';
+    const chat = str(req.body.telegram_chat_id, 20);
+    if (chat && !/^-?\d{1,20}$/.test(chat)) return res.status(400).render('settings', await settingsView(req, { errors: { telegram: res.locals.T('err_telegram') } }));
+    await db.prepare('UPDATE users SET language = ?, notify_telegram = ?, telegram_chat_id = ? WHERE id = ?')
+      .run(lang, req.body.notify_telegram ? 1 : 0, chat || null, req.user.id);
+    res.redirect('/settings?ok=saved');
+  });
+  app.post('/settings/password', auth, async (req, res) => {
+    const T = res.locals.T;
+    const cur = String(req.body.current_password || '');
+    const next = String(req.body.new_password || '');
+    const errors = {};
+    if (await sec.rateLimited(db, `pwchange:${req.user.id}`, 5, 15 * 60000)) errors.current_password = T('err_too_many');
+    else if (!sec.verifyPassword(cur, req.user.password_hash)) errors.current_password = T('err_current_password');
+    if (next.length < 10 || next.length > 200) errors.new_password = T('err_password_len');
+    if (Object.keys(errors).length) return res.status(400).render('settings', await settingsView(req, { errors }));
+    await db.batch([
+      ['UPDATE users SET password_hash = ? WHERE id = ?', [sec.hashPassword(next), req.user.id]],
+      ['DELETE FROM sessions WHERE user_id = ? AND token != ?', [req.user.id, req.session.token]],
+    ]);
+    await log(req.user.id, null, 'password_changed');
+    res.redirect('/settings?ok=password_changed');
+  });
+  app.post('/settings/sessions/revoke', auth, async (req, res) => {
+    await db.prepare('DELETE FROM sessions WHERE user_id = ? AND token != ?').run(req.user.id, req.session.token);
+    await log(req.user.id, null, 'sessions_revoked');
+    res.redirect('/settings?ok=sessions_revoked');
+  });
 
-  // ---------- Browser extension connection ----------
-  // A connection code is shown once; only its hash is stored. Creating one replaces old ones.
+  // Browser extension: the code is shown once, only its hash is stored, and it expires.
   app.post('/settings/extension', auth, async (req, res) => {
-    const code = 'ac_' + token(24);
+    const code = 'ac_' + sec.token(24);
     await db.batch([
       ['DELETE FROM extension_tokens WHERE user_id = ?', [req.user.id]],
-      ['INSERT INTO extension_tokens (user_id, token_hash) VALUES (?, ?)', [req.user.id, sha256(code)]],
+      ['INSERT INTO extension_tokens (user_id, token_hash, expires_at) VALUES (?, ?, ?)', [req.user.id, sec.sha256(code), Date.now() + EXT_CODE_DAYS * 86400000]],
     ]);
+    await log(req.user.id, null, 'ext_code_created');
     res.set('Cache-Control', 'no-store');
     res.render('settings', await settingsView(req, { newCode: code }));
   });
   app.post('/settings/extension/revoke', auth, async (req, res) => {
     await db.prepare('DELETE FROM extension_tokens WHERE user_id = ?').run(req.user.id);
+    await log(req.user.id, null, 'ext_disconnected');
     res.redirect('/settings?ok=ext_revoked');
   });
 
-  // Extension API: returns the applicant profile for form filling. Bearer code required.
-  const extHits = new Map();
-  app.get('/api/ext/profile', async (req, res) => {
-    res.set('Cache-Control', 'no-store');
-    const m = /^Bearer (ac_[a-f0-9]{48})$/.exec(req.headers.authorization || '');
-    if (!m) return res.status(401).json({ error: 'missing_code' });
-    const now = Date.now();
-    const hits = (extHits.get(m[1]) || []).filter((t) => now - t < 60000);
-    hits.push(now); extHits.set(m[1], hits);
-    if (hits.length > 30) return res.status(429).json({ error: 'too_many_requests' });
-    const row = await db.prepare('SELECT * FROM extension_tokens WHERE token_hash = ?').get(sha256(m[1]));
-    if (!row) return res.status(401).json({ error: 'invalid_code' });
-    await db.prepare("UPDATE extension_tokens SET last_used_at = datetime('now') WHERE id = ?").run(row.id);
-    const p = await db.prepare('SELECT * FROM profiles WHERE user_id = ?').get(row.user_id);
-    if (!p) return res.status(404).json({ error: 'no_profile' });
-    res.json({
-      fullName: p.full_name, docType: p.doc_type, docNumber: decrypt(p.doc_number_enc),
-      nationality: p.nationality, email: p.contact_email, phone: p.phone,
-    });
-  });
-  app.post('/settings', auth, async (req, res) => {
-    const lang = LANGS.includes(req.body.language) ? req.body.language : 'en';
-    const chat = String(req.body.telegram_chat_id || '').trim();
-    if (chat && !/^-?\d{1,20}$/.test(chat)) return res.status(400).render('settings', await settingsView(req));
-    await db.prepare('UPDATE users SET language = ?, notify_email = ?, notify_telegram = ?, telegram_chat_id = ? WHERE id = ?')
-      .run(lang, req.body.notify_email ? 1 : 0, req.body.notify_telegram ? 1 : 0, chat || null, req.user.id);
-    res.redirect('/settings?ok=saved');
-  });
+  const deleteUserData = (uid) => [
+    ['DELETE FROM bookings WHERE request_id IN (SELECT id FROM requests WHERE user_id = ?)', [uid]],
+    ...['requests', 'notifications', 'events', 'profiles', 'extension_tokens'].map((tbl) => [`DELETE FROM ${tbl} WHERE user_id = ?`, [uid]]),
+    ['UPDATE users SET telegram_chat_id = NULL, notify_telegram = 0 WHERE id = ?', [uid]],
+  ];
   app.post('/settings/delete-personal', auth, async (req, res) => {
-    const uid = req.user.id;
-    await db.batch([
-      ['DELETE FROM bookings WHERE request_id IN (SELECT id FROM requests WHERE user_id = ?)', [uid]],
-      ['DELETE FROM requests WHERE user_id = ?', [uid]],
-      ['DELETE FROM notifications WHERE user_id = ?', [uid]],
-      ['DELETE FROM events WHERE user_id = ?', [uid]],
-      ['DELETE FROM profiles WHERE user_id = ?', [uid]],
-      ['DELETE FROM extension_tokens WHERE user_id = ?', [uid]],
-      ['UPDATE users SET telegram_chat_id = NULL WHERE id = ?', [uid]],
-    ]);
+    await db.batch(deleteUserData(req.user.id));
     res.redirect('/settings?ok=deleted');
   });
   app.post('/settings/delete-account', auth, async (req, res) => {
-    const uid = req.user.id;
-    await db.batch([
-      ['DELETE FROM bookings WHERE request_id IN (SELECT id FROM requests WHERE user_id = ?)', [uid]],
-      ...['requests', 'notifications', 'events', 'profiles', 'sessions', 'extension_tokens'].map((tbl) => [`DELETE FROM ${tbl} WHERE user_id = ?`, [uid]]),
-      ['DELETE FROM users WHERE id = ?', [uid]],
-    ]);
-    res.set('Set-Cookie', 'sid=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0');
+    await db.batch([...deleteUserData(req.user.id), ['DELETE FROM sessions WHERE user_id = ?', [req.user.id]], ['DELETE FROM users WHERE id = ?', [req.user.id]]]);
+    setCookie(res, '', 0);
     res.redirect('/register');
   });
 
-  // Scheduled run (Vercel Cron or any external scheduler). Protected by CRON_SECRET.
-  // Without CRON_SECRET, only Vercel Cron's user agent is accepted, at most once a minute.
-  let lastCron = 0;
-  app.get('/api/cron', async (req, res) => {
-    const secret = process.env.CRON_SECRET;
-    const allowed = secret
-      ? req.headers.authorization === `Bearer ${secret}`
-      : /vercel-cron/i.test(req.headers['user-agent'] || '') && Date.now() - lastCron > 60000;
-    if (!allowed) return res.status(401).json({ ok: false });
-    lastCron = Date.now();
-    await engine.recover({ staleMs: 120000 });
-    await engine.tick({ limit: 50 });
+  // ---------- Extension API ----------
+  async function extToken(req, res) {
+    res.set('Cache-Control', 'no-store');
+    const m = /^Bearer (ac_[a-f0-9]{48})$/.exec(req.headers.authorization || '');
+    if (!m) { res.status(401).json({ error: 'missing_code' }); return null; }
+    const hash = sec.sha256(m[1]);
+    if (await sec.rateLimited(db, `ext:${hash}`, 30, 60000)) { res.status(429).json({ error: 'too_many_requests' }); return null; }
+    const row = await db.prepare('SELECT * FROM extension_tokens WHERE token_hash = ?').get(hash);
+    if (!row) { res.status(401).json({ error: 'invalid_code' }); return null; }
+    if (row.expires_at && row.expires_at < Date.now()) { res.status(401).json({ error: 'expired_code' }); return null; }
+    return row;
+  }
+  app.get('/api/ext/profile', async (req, res) => {
+    const row = await extToken(req, res);
+    if (!row) return;
+    if (!row.last_used_at) await log(row.user_id, null, 'ext_connected');
+    await db.prepare("UPDATE extension_tokens SET last_used_at = datetime('now') WHERE id = ?").run(row.id);
+    const p = await db.prepare('SELECT * FROM profiles WHERE user_id = ?').get(row.user_id);
+    if (!p) return res.status(404).json({ error: 'no_profile' });
+    const docNumber = sec.decrypt(p.doc_number_enc);
+    if (sec.needsReencrypt(p.doc_number_enc)) await db.prepare('UPDATE profiles SET doc_number_enc = ? WHERE user_id = ?').run(sec.encrypt(docNumber), row.user_id);
+    res.json({ fullName: p.full_name, docType: p.doc_type, docNumber, nationality: p.nationality, email: p.contact_email, phone: p.phone });
+  });
+  app.post('/api/ext/disconnect', async (req, res) => {
+    const row = await extToken(req, res);
+    if (!row) return;
+    await db.prepare('DELETE FROM extension_tokens WHERE id = ?').run(row.id);
+    await log(row.user_id, null, 'ext_disconnected');
     res.json({ ok: true });
   });
 
-  app.use((req, res) => res.status(404).render('error', { message: 'Not found' }));
+  // Scheduled run (Vercel Cron): demo checks, reminders, session cleanup.
+  app.get('/api/cron', async (req, res) => {
+    const secret = process.env.CRON_SECRET;
+    const allowed = secret ? req.headers.authorization === `Bearer ${secret}` : /vercel-cron/i.test(req.headers['user-agent'] || '');
+    if (!allowed || await sec.rateLimited(db, 'cron', 1, 60000)) return res.status(401).json({ ok: false });
+    if (DEMO_ENABLED) { await engine.recover({ staleMs: 120000 }); await engine.tick({ limit: 50 }); }
+    const reminders = await runReminders(db);
+    await db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(Date.now());
+    res.json({ ok: true, reminders });
+  });
+
+  // ---------- Demo simulator (isolated from real requests) ----------
+  if (DEMO_ENABLED) {
+    const ownDemo = async (req, res, next) => {
+      const r = await db.prepare("SELECT * FROM requests WHERE id = ? AND user_id = ? AND mode = 'demo'").get(Number(req.params.id) || 0, req.user.id);
+      if (!r) return notFound(res);
+      req.appt = r; next();
+    };
+    const demoDefaults = () => ({ province: 'madrid', procedure: 'fingerprints', offices: [], date_from: todayIn('Europe/Madrid'), date_to: addDays(todayIn('Europe/Madrid'), 60), time_from: '09:00', time_to: '14:00', demo_scenario: 'available' });
+    const renderDemo = async (req, res, form, error = null, status = 200) => res.status(status).render('demo', {
+      form, error, rows: await db.prepare("SELECT * FROM requests WHERE user_id = ? AND mode = 'demo' ORDER BY id DESC LIMIT 20").all(req.user.id),
+      PROVINCES: C.PROVINCES, PROCEDURES: C.PROCEDURES, DEMO_OFFICES: C.DEMO_OFFICES, SCENARIOS,
+    });
+    app.get('/demo', auth, (req, res) => renderDemo(req, res, demoDefaults()));
+    app.post('/demo', auth, async (req, res) => {
+      const T = res.locals.T;
+      const f = {
+        province: str(req.body.province, 40), procedure: str(req.body.procedure, 40), offices: [].concat(req.body.offices || []).map((o) => str(o, 60)),
+        date_from: str(req.body.date_from, 10), date_to: str(req.body.date_to, 10), time_from: str(req.body.time_from, 5), time_to: str(req.body.time_to, 5),
+        demo_scenario: SCENARIOS.includes(req.body.demo_scenario) ? req.body.demo_scenario : 'random',
+      };
+      if (!C.findProvince(f.province) || !C.findProcedure(f.procedure) || !DATE_RE.test(f.date_from) || !DATE_RE.test(f.date_to) || !TIME_RE.test(f.time_from) || !TIME_RE.test(f.time_to)) return renderDemo(req, res, f, T('err_required'), 400);
+      f.offices = f.offices.filter((o) => C.DEMO_OFFICES[f.province].some((x) => x.id === o));
+      if (!f.offices.length) return renderDemo(req, res, f, T('err_offices'), 400);
+      if (f.date_to < f.date_from || f.time_to < f.time_from) return renderDemo(req, res, f, T('err_date_to'), 400);
+      if (!(await db.prepare('SELECT 1 FROM profiles WHERE user_id = ?').get(req.user.id))) return renderDemo(req, res, f, T('err_need_profile'), 400);
+      const active = await db.prepare("SELECT COUNT(*) AS c FROM requests WHERE user_id = ? AND mode = 'demo' AND status IN ('monitoring','paused','booking')").get(req.user.id);
+      if (active.c >= 3) return renderDemo(req, res, f, T('err_demo_limit'), 400);
+      const r = await db.prepare(`INSERT INTO requests (user_id, mode, province, procedure, offices, date_from, date_to, time_from, time_to, provider, demo_scenario, status, consent_at)
+        VALUES (?, 'demo', ?, ?, ?, ?, ?, ?, ?, 'demo', ?, 'monitoring', datetime('now'))`)
+        .run(req.user.id, f.province, f.procedure, JSON.stringify(f.offices), f.date_from, f.date_to, f.time_from, f.time_to, f.demo_scenario);
+      await engine.activate(await db.prepare('SELECT * FROM requests WHERE id = ?').get(r.lastInsertRowid));
+      res.redirect(`/demo/${r.lastInsertRowid}`);
+    });
+    app.get('/demo/:id', auth, ownDemo, async (req, res) => {
+      const r = req.appt;
+      res.render('demo-request', {
+        r, booking: await db.prepare('SELECT * FROM bookings WHERE request_id = ?').get(r.id),
+        events: await db.prepare("SELECT e.*, 'demo' AS mode FROM events e WHERE request_id = ? ORDER BY id DESC LIMIT 30").all(r.id),
+        autoRefresh: ['monitoring', 'booking'].includes(r.status),
+      });
+    });
+    for (const action of ['pause', 'resume', 'cancel']) {
+      app.post(`/demo/:id/${action}`, auth, ownDemo, async (req, res) => { await engine[action](req.appt.id); res.redirect(`/demo/${req.appt.id}`); });
+    }
+    app.post('/demo/:id/check-now', auth, ownDemo, async (req, res) => { await engine.checkRequest(req.appt.id); res.redirect(`/demo/${req.appt.id}`); });
+  }
+
+  app.use((req, res) => notFound(res));
   app.use((err, req, res, _next) => {
-    console.error(`[app] ${req.method} ${req.path}: ${err.message}`); // no request bodies logged
-    res.status(500).render('error', { message: 'Something went wrong' });
+    console.error(`[app] ${req.method} ${req.path}: ${err.message}`); // never log bodies
+    const T = res.locals.T || ((k) => k);
+    res.status(500).render('error', { title: T('err_generic'), message: T('err_generic_body') });
   });
   return app;
 }

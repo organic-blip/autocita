@@ -1,12 +1,10 @@
-// Appointment workflow engine: scheduled checks, matching, booking,
-// confirmation validation, retries, pause/resume, restart recovery.
-// Works both as a long-running worker (local) and per-request/cron (Vercel).
+// DEMO simulator engine: scheduled checks, matching, booking, confirmation
+// validation, retries, pause/resume, restart recovery. Only touches requests
+// with mode = 'demo'; real customer requests are never processed here.
 const { getProvider } = require('./providers');
-const { findOffice, findProcedure, findProvince } = require('./catalog');
+const { findDemoOffice, findProcedure, findProvince } = require('./catalog');
 const { notify } = require('./notify');
 const { decrypt } = require('./security');
-
-const ACTIVE = ['monitoring', 'paused', 'booking'];
 
 function createEngine({
   db,
@@ -33,7 +31,7 @@ function createEngine({
   async function vars(req, booking) {
     const lang = (await db.prepare('SELECT language FROM users WHERE id = ?').get(req.user_id))?.language || 'en';
     const proc = findProcedure(req.procedure);
-    const office = booking && findOffice(booking.officeId);
+    const office = booking && findDemoOffice(booking.officeId);
     return {
       procedure: proc ? proc[lang] || proc.en : req.procedure,
       province: findProvince(req.province)?.name || req.province,
@@ -60,7 +58,7 @@ function createEngine({
         .run(req.id, remote.reference, remote.officeId, remote.date, remote.time, provider.isDemo ? 1 : 0);
       await log(req.user_id, req.id, 'booked', remote.reference);
       await log(req.user_id, req.id, 'stopped');
-      await notify(db, req.user_id, 'booked', await vars(req, remote), { isDemo: provider.isDemo });
+      await notify(db, req.user_id, 'booked', await vars(req, remote), { isDemo: true });
     }
     return 'booked';
   }
@@ -72,7 +70,7 @@ function createEngine({
     if (errors >= maxErrors) {
       await setStatus(req.id, 'paused');
       await log(req.user_id, req.id, 'paused');
-      await notify(db, req.user_id, 'paused', {}, { isDemo: req.provider === 'demo' });
+      await notify(db, req.user_id, 'paused', {}, { isDemo: true });
       return 'paused';
     }
     await schedule(req.id, Math.min(intervalSec * 2 ** errors, 1800)); // exponential backoff, max 30 min
@@ -81,7 +79,7 @@ function createEngine({
 
   async function checkRequest(id) {
     let req = await get(id);
-    if (!req || req.status !== 'monitoring') return 'skipped';
+    if (!req || req.mode !== 'demo' || req.status !== 'monitoring') return 'skipped';
     await db.prepare('UPDATE requests SET last_check_at = ? WHERE id = ?').run(now(), id);
     const provider = providerFactory(req.provider);
 
@@ -109,7 +107,7 @@ function createEngine({
     if (!claimed) return 'skipped';
     req = await get(id);
     await log(req.user_id, id, 'detected', `${slot.date} ${slot.time}`);
-    await notify(db, req.user_id, 'available', await vars(req), { isDemo: provider.isDemo });
+    await notify(db, req.user_id, 'available', await vars(req), { isDemo: true });
     await log(req.user_id, id, 'booking_attempt');
 
     const profile = await db.prepare('SELECT * FROM profiles WHERE user_id = ?').get(req.user_id);
@@ -134,11 +132,11 @@ function createEngine({
       await setStatus(id, 'action_required');
       await log(req.user_id, id, 'verification');
       await log(req.user_id, id, 'stopped');
-      await notify(db, req.user_id, 'verification', {}, { isDemo: provider.isDemo });
+      await notify(db, req.user_id, 'verification', {}, { isDemo: true });
       return 'action_required';
     }
     if (result.status === 'slot_taken') await log(req.user_id, id, 'slot_taken');
-    else { await log(req.user_id, id, 'booking_failed'); await notify(db, req.user_id, 'failed', {}, { isDemo: provider.isDemo }); }
+    else { await log(req.user_id, id, 'booking_failed'); await notify(db, req.user_id, 'failed', {}, { isDemo: true }); }
     // Return to monitoring unless the user paused/cancelled meanwhile.
     await db.prepare("UPDATE requests SET status = 'monitoring' WHERE id = ? AND status = 'booking'").run(id);
     await schedule(id, intervalSec);
@@ -148,7 +146,7 @@ function createEngine({
   // A request stuck in 'booking' (crash, timeout) is reconciled with the provider.
   // staleMs > 0 only touches requests stuck for that long (safe in serverless).
   async function recover({ staleMs = 0 } = {}) {
-    const stuck = await db.prepare("SELECT * FROM requests WHERE status = 'booking' AND COALESCE(last_check_at, 0) <= ?").all(now() - staleMs);
+    const stuck = await db.prepare("SELECT * FROM requests WHERE mode = 'demo' AND status = 'booking' AND COALESCE(last_check_at, 0) <= ?").all(now() - staleMs);
     for (const req of stuck) {
       const provider = providerFactory(req.provider);
       const existing = await provider.findByIdempotencyKey(keyFor(req));
@@ -165,40 +163,39 @@ function createEngine({
     running = true;
     try {
       const due = userId
-        ? await db.prepare("SELECT id FROM requests WHERE status = 'monitoring' AND next_check_at <= ? AND user_id = ? LIMIT ?").all(now(), userId, limit)
-        : await db.prepare("SELECT id FROM requests WHERE status = 'monitoring' AND next_check_at <= ? LIMIT ?").all(now(), limit);
+        ? await db.prepare("SELECT id FROM requests WHERE mode = 'demo' AND status = 'monitoring' AND next_check_at <= ? AND user_id = ? LIMIT ?").all(now(), userId, limit)
+        : await db.prepare("SELECT id FROM requests WHERE mode = 'demo' AND status = 'monitoring' AND next_check_at <= ? LIMIT ?").all(now(), limit);
       for (const { id } of due) {
         try { await checkRequest(id); } catch (e) { console.error(`[engine] request ${id}: ${e.message}`); }
       }
     } finally { running = false; }
   }
 
-  let timer;
-  async function start(pollMs = 2000) { await recover(); timer = setInterval(() => tick(), pollMs); }
-  function stop() { clearInterval(timer); }
+  // Long-running mode (local server / Docker).
+  async function start(pollMs = 2000) { await recover(); setInterval(() => tick(), pollMs).unref(); }
 
   // User controls
   async function activate(req) {
     await log(req.user_id, req.id, 'activated');
-    await notify(db, req.user_id, 'activated', await vars(req), { isDemo: req.provider === 'demo' });
+    await notify(db, req.user_id, 'activated', await vars(req), { isDemo: true });
   }
   async function pause(id) {
-    const r = await db.prepare("UPDATE requests SET status = 'paused' WHERE id = ? AND status = 'monitoring'").run(id);
+    const r = await db.prepare("UPDATE requests SET status = 'paused' WHERE id = ? AND mode = 'demo' AND status = 'monitoring'").run(id);
     if (r.changes) await log((await get(id)).user_id, id, 'paused');
     return r.changes === 1;
   }
   async function resume(id) {
-    const r = await db.prepare("UPDATE requests SET status = 'monitoring', error_count = 0, next_check_at = 0 WHERE id = ? AND status = 'paused'").run(id);
+    const r = await db.prepare("UPDATE requests SET status = 'monitoring', error_count = 0, next_check_at = 0 WHERE id = ? AND mode = 'demo' AND status = 'paused'").run(id);
     if (r.changes) await log((await get(id)).user_id, id, 'resumed');
     return r.changes === 1;
   }
   async function cancel(id) {
-    const r = await db.prepare("UPDATE requests SET status = 'cancelled' WHERE id = ? AND status IN ('monitoring','paused','action_required')").run(id);
+    const r = await db.prepare("UPDATE requests SET status = 'cancelled' WHERE id = ? AND mode = 'demo' AND status IN ('monitoring','paused','action_required')").run(id);
     if (r.changes) { const uid = (await get(id)).user_id; await log(uid, id, 'cancelled'); await log(uid, id, 'stopped'); }
     return r.changes === 1;
   }
 
-  return { checkRequest, tick, recover, start, stop, activate, pause, resume, cancel, matches, ACTIVE };
+  return { checkRequest, tick, recover, start, activate, pause, resume, cancel };
 }
 
-module.exports = { createEngine, ACTIVE };
+module.exports = { createEngine };

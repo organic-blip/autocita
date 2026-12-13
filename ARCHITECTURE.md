@@ -1,39 +1,44 @@
 # Architecture
 
-One Node.js process, one SQLite file, two dependencies (Express, EJS). Chosen for simplicity over the suggested Next.js/Prisma stack: fewer moving parts, no build step, same features.
+One Node.js app (Express 5 + EJS, server-rendered). Database: libSQL. Locally that's a SQLite file; on Vercel it's Turso. Three runtime dependencies: `express`, `ejs`, `@libsql/client`.
 
 ```
-Browser ──> Express (src/app.js, server-rendered EJS views)
-                │
-                ├── SQLite (src/db.js, Node built-in node:sqlite)
-                │
-                └── Engine (src/engine.js) ── tick every 2s ──> Provider interface
-                                                               ├── DemoProvider (default, no network)
-                                                               └── AuthorisedProvider (disabled)
-                        └── notify.js ──> in-app / email preview / Telegram
+Browser ──> Express app (src/app.js) ── views/*.ejs + public/ (Inter font, CSS, icons)
+               │
+               ├─ src/db.js         schema + additive migrations
+               ├─ src/security.js   scrypt, AES-256-GCM (versioned keys), hashed tokens, DB rate limits
+               ├─ src/time.js       Madrid/Canary time zones, .ics files, relative dates
+               ├─ src/reminders.js  3-day / 1-day reminders (sent once, atomic claim)
+               ├─ src/notify.js     in-app (+ Telegram if configured)
+               ├─ src/catalog.js    52 provinces with time zones, procedures, checklists
+               ├─ src/i18n.js       English + Spanish
+               └─ src/engine.js     DEMO simulator only (mode = 'demo')
+Chrome extension (extension/) ──Bearer code──> /api/ext/profile, /api/ext/disconnect
 ```
 
-## Request lifecycle
-`monitoring → booking → booked` (monitoring stops)
-`monitoring → booking → monitoring` (slot taken / booking failed)
-`booking → action_required` (verification needed)
-`monitoring ⇄ paused` (user, or 5 service errors with exponential backoff)
-`* → cancelled`
+## Two kinds of request
+| `mode` | Who | Statuses |
+|---|---|---|
+| `assisted` (real) | Customer books on the official site | `awaiting_booking` → `booked` → `completed` / `cancelled` |
+| `demo` | Simulator only | `monitoring`, `booking`, `booked`, `paused`, `action_required`, `cancelled` |
 
-## Key guarantees
-- **No duplicate bookings:** atomic `UPDATE … WHERE status='monitoring'` claim, `UNIQUE(request_id)` on bookings, and an idempotency key per booking attempt sent to the provider.
-- **No false confirmations:** a booking is recorded only after `provider.getBooking(reference)` returns matching details that fit the user's preferences.
-- **Restart safety:** on startup, requests stuck in `booking` are reconciled with the provider using the idempotency key.
-- **One active request per user per procedure.**
+The engine only processes `mode = 'demo'`, and real pages only query `mode = 'assisted'`. Tests check this.
 
-## Provider interface
-```
-checkAvailability({province, procedure, offices, dateFrom, dateTo}) -> {slots:[{officeId,date,time}]}  (throws on service down)
-book({slot, applicant, idempotencyKey}) -> {status: confirmed|slot_taken|failed|verification_required, reference?, slot?}
-getBooking(reference) -> booking | null
-findByIdempotencyKey(key) -> booking | null
-```
-Add a real provider by implementing this interface. It stays behind `AUTHORISED_PROVIDER_ENABLED=true` and documented permission.
+## Background work (Vercel has no always-on worker)
+| Trigger | What runs |
+|---|---|
+| A signed-in user opens any page | Their due demo checks and their reminders |
+| Vercel Cron, daily (free plan limit) | All reminders, demo recovery and checks, expired-session cleanup |
+| Local server or Docker | Engine loop every 2 seconds + cron-equivalent behaviour on page views |
 
-## Local replica + browser automation
-`replica/server.js` (a replica of the documented journey) and `automation/book-replica.js` (Playwright, localhost-only) back the feasibility study. They are separate from the app.
+So, with the browser closed, reminders are guaranteed only once a day through cron. For hourly reminders, call `/api/cron` from any free scheduler with `Authorization: Bearer $CRON_SECRET`.
+
+## Reliability
+- One booking per request: an atomic `UPDATE … WHERE status = 'awaiting_booking'` plus `UNIQUE(request_id)`.
+- Each reminder is sent once: the row is claimed with `UPDATE … WHERE reminder_x IS NULL` before notifying.
+- Demo engine: atomic claims, idempotency keys and restart recovery (unchanged from V1).
+- Migrations only add tables and columns, so V1 keeps working on the same database.
+
+## Deployment
+- `main` deploys to production (V1). Branch `v2` deploys to a Vercel **preview** URL.
+- Note: the Turso integration is linked to both Production and Preview, so previews share the production database (that's why the migrations are additive). Enabling "database branch for Preview" in the integration settings would separate them.

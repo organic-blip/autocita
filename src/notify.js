@@ -1,43 +1,29 @@
-// Notifications: in-app always; email and Telegram as preview unless configured.
-// Bodies never contain identification numbers.
+// Notifications: always stored in-app. Telegram is sent only when the server
+// has TELEGRAM_BOT_TOKEN and the user added a chat ID. No ID numbers in messages.
 const { t } = require('./i18n');
 
+const telegramEnabled = () => !!process.env.TELEGRAM_BOT_TOKEN;
+
 async function sendTelegram(chatId, text) {
-  const tokenEnv = process.env.TELEGRAM_BOT_TOKEN;
-  const res = await fetch(`https://api.telegram.org/bot${tokenEnv}/sendMessage`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ chat_id: chatId, text }),
+  const res = await fetch(`https://api.telegram.org/bot${process.env.TELEGRAM_BOT_TOKEN}/sendMessage`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ chat_id: chatId, text }),
   });
   if (!res.ok) throw new Error(`Telegram HTTP ${res.status}`);
 }
 
-// type: activated | available | booked | failed | verification | paused
-async function notify(db, userId, type, vars = {}, { isDemo = true } = {}) {
-  const user = await db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
+async function notify(db, userId, type, vars = {}, { isDemo = false } = {}) {
+  const user = await db.prepare('SELECT language, notify_telegram, telegram_chat_id FROM users WHERE id = ?').get(userId);
   if (!user) return;
   const lang = user.language;
-  const suffix = isDemo ? t(lang, 'demo_suffix') : '';
-  const subject = t(lang, `n_${type}_s`) + suffix;
+  const subject = t(lang, `n_${type}_s`) + (isDemo ? t(lang, 'demo_suffix') : '');
   const body = t(lang, `n_${type}_b`, vars);
-  const ins = db.prepare(
-    'INSERT INTO notifications (user_id, channel, type, subject, body, delivery) VALUES (?,?,?,?,?,?)'
-  );
-  await ins.run(userId, 'inapp', type, subject, body, 'sent');
-
-  if (user.notify_email) {
-    // No mail server in the MVP: record a preview. Plug SMTP in here later.
-    await ins.run(userId, 'email', type, subject, body, 'preview');
-  }
-  if (user.notify_telegram && user.telegram_chat_id) {
-    if (process.env.TELEGRAM_BOT_TOKEN) {
-      const r = await ins.run(userId, 'telegram', type, subject, body, 'sent');
-      await sendTelegram(user.telegram_chat_id, `${subject}\n${body}`).catch(() =>
-        db.prepare("UPDATE notifications SET delivery = 'failed' WHERE id = ?").run(r.lastInsertRowid));
-    } else {
-      await ins.run(userId, 'telegram', type, subject, body, 'preview');
-    }
+  await db.prepare("INSERT INTO notifications (user_id, channel, type, subject, body, delivery) VALUES (?, 'inapp', ?, ?, ?, 'sent')")
+    .run(userId, type, subject, body);
+  if (!isDemo && telegramEnabled() && user.notify_telegram && user.telegram_chat_id) {
+    const ok = await sendTelegram(user.telegram_chat_id, `${subject}\n${body}`).then(() => true, () => false);
+    await db.prepare("INSERT INTO notifications (user_id, channel, type, subject, body, delivery, read) VALUES (?, 'telegram', ?, ?, ?, ?, 1)")
+      .run(userId, type, subject, body, ok ? 'sent' : 'failed');
   }
 }
 
-module.exports = { notify };
+module.exports = { notify, telegramEnabled };

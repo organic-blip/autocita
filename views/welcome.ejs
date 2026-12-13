@@ -1,0 +1,25 @@
+<%- include('partials/head', { title: T('welcome_title') }) %>
+<% const order = ['profile', 'request', 'extension', 'booked']; const doneCount = order.filter(k => steps[k]).length; const pct = Math.round(doneCount / 4 * 100); %>
+<div class="page-head"><div><h1><%= T('welcome_title') %></h1><p><%= T('welcome_sub') %></p></div></div>
+<section class="card" aria-labelledby="progress-h">
+  <div class="card-head"><h2 id="progress-h"><%= T('setup_progress') %></h2><span class="muted small"><%= T('steps_done', { n: doneCount, total: 4 }) %></span></div>
+  <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="<%= pct %>" aria-label="<%= T('setup_progress') %>"><span class="w-<%= pct %>"></span></div>
+</section>
+<ol class="stack plain-list mt" aria-label="<%= T('setup_steps') %>">
+<%
+const items = [
+  { key: 'profile', title: 'onb_profile', body: 'onb_profile_body', href: '/profile?from=welcome', btn: steps.profile ? 'edit' : 'onb_profile_btn' },
+  { key: 'request', title: 'onb_request', body: 'onb_request_body', href: active ? '/requests/' + active.id : '/requests/new', btn: steps.request ? 'view' : 'onb_request_btn', locked: !steps.profile },
+  { key: 'extension', title: 'onb_extension', body: 'onb_extension_body', href: '/settings#extension', btn: steps.extension ? 'manage' : 'onb_extension_btn' },
+  { key: 'booked', title: 'onb_book', body: 'onb_book_body', href: active ? '/requests/' + active.id : '/requests/new', btn: 'onb_book_btn', locked: !steps.request },
+];
+items.forEach((it, i) => { const done = steps[it.key]; %>
+  <li class="card onb <%= done ? 'done' : '' %>">
+    <span class="num" aria-hidden="true"><%- done ? icon('check') : i + 1 %></span>
+    <div><h2><%= T(it.title) %> <span class="sr-only">(<%= done ? T('done') : T('not_done') %>)</span></h2><p><%= T(it.body) %></p></div>
+    <% if (it.locked && !done) { %><span class="badge"><%= T('do_previous_first') %></span><% } else { %><a class="btn <%= done ? 'secondary' : '' %>" href="<%= it.href %>"><%= T(it.btn) %></a><% } %>
+  </li>
+<% }) %>
+</ol>
+<p class="center mt-lg"><a href="/overview"><%= T('go_dashboard') %></a></p>
+<%- include('partials/foot') %>

@@ -1,18 +1,86 @@
-<%- include('partials/head', { title: '#' + r.id }) %>
-<h1><%= view.procName(r.procedure, lang) %> <%- include('partials/status', { s: r.status }) %></h1>
-<div class="cards">
-  <section class="card">
-    <dl class="grid2">
-      <dt><%= t('province') %></dt><dd><%= view.provinceName(r.province) %></dd>
-      <dt><%= t('offices') %></dt><dd><%= JSON.parse(r.offices).map(view.officeName).join(', ') %></dd>
-      <dt><%= t('date_from') %> – <%= t('date_to') %></dt><dd><%= r.date_from %> – <%= r.date_to %></dd>
-      <dt><%= t('time_from') %> – <%= t('time_to') %></dt><dd><%= r.time_from %> – <%= r.time_to %></dd>
-      <dt><%= t('last_check') %></dt><dd><%= view.fmtTs(r.last_check_at) || t('never') %></dd>
-      <dt><%= t('demo_scenario') %></dt><dd><code><%= r.demo_scenario %></code></dd>
-    </dl>
-    <%- include('partials/controls', { r }) %>
-  </section>
-  <% if (booking) { %><%- include('partials/confirmation', { b: booking, r }) %><% } %>
+<%- include('partials/head', { title: view.procName(r.procedure, lang) }) %>
+<% const err = (k) => errors[k] ? `aria-invalid="true" aria-describedby="${k}-error"` : ''; const tz = province.tz === 'Atlantic/Canary' ? T('tz_canary') : T('tz_madrid'); %>
+<p><a href="/requests"><%- icon('arrow-left', 16) %> <%= T('nav_requests') %></a></p>
+<div class="page-head">
+  <div><h1><%= proc[lang] %></h1><p><%- icon('map-pin', 16) %> <%= province.name %><%= r.office_note ? ' · ' + r.office_note : '' %></p></div>
+  <%- include('partials/status', { s: r.status }) %>
 </div>
-<section class="card"><h2><%= t('activity') %></h2><%- include('partials/events', { events }) %></section>
+
+<% if (r.status === 'awaiting_booking') { %>
+<section class="card" aria-labelledby="book-h">
+  <h2 id="book-h"><%= T('how_to_book') %></h2>
+  <ol class="steps-list">
+    <li><div><strong><%= T('book_step1') %></strong><p class="muted small"><%= T('book_step1_body') %></p>
+      <a class="btn" href="<%= officialUrl %>" target="_blank" rel="noopener noreferrer"><%= T('open_official') %> <%- icon('external-link', 16) %><span class="sr-only"> (<%= T('new_tab') %>)</span></a></div></li>
+    <li><div><strong><%= T('book_step2') %></strong><p class="muted small"><%= T('book_step2_body') %></p></div></li>
+    <li><div><strong><%= T('book_step3') %></strong><p class="muted small"><%= T('book_step3_body') %></p></div></li>
+  </ol>
+</section>
+
+<section class="card" aria-labelledby="rec-h" id="record">
+  <h2 id="rec-h"><%= T('record_title') %></h2>
+  <p class="muted"><%= T('record_sub') %></p>
+  <% if (errors.form) { %><div class="alert error" role="alert"><%- icon('circle-x') %><p><%= errors.form %></p></div><% } %>
+  <% if (Object.keys(errors).length && !errors.form) { %><div class="alert error" role="alert"><%- icon('circle-x') %><p><%= T('err_fix_below') %></p></div><% } %>
+  <form method="post" action="/requests/<%= r.id %>/booking#record" class="form" novalidate>
+    <input type="hidden" name="_csrf" value="<%= csrf %>">
+    <div class="grid grid-2">
+      <div class="field"><label for="date"><%= T('appt_date') %></label><input id="date" type="date" name="date" min="<%= today %>" value="<%= values.date || '' %>" required <%- err('date') %>><%- include('partials/field-error', { msg: errors.date, id: 'date' }) %></div>
+      <div class="field"><label for="time"><%= T('appt_time') %> <span class="muted">(<%= tz %>)</span></label><input id="time" type="time" name="time" value="<%= values.time || '' %>" required <%- err('time') %>><%- include('partials/field-error', { msg: errors.time, id: 'time' }) %></div>
+    </div>
+    <div class="field"><label for="office_name"><%= T('office') %></label><input id="office_name" name="office_name" value="<%= values.office_name || '' %>" maxlength="120" required <%- err('office_name') %>><%- include('partials/field-error', { msg: errors.office_name, id: 'office_name' }) %></div>
+    <div class="field"><label for="address"><%= T('address') %> <span class="muted">(<%= T('optional') %>)</span></label><input id="address" name="address" value="<%= values.address || '' %>" maxlength="200" autocomplete="off"></div>
+    <div class="field"><label for="reference"><%= T('reference') %></label><input id="reference" name="reference" value="<%= values.reference || '' %>" maxlength="40" required spellcheck="false" aria-describedby="reference-hint<%= errors.reference ? ' reference-error' : '' %>" <%- errors.reference ? 'aria-invalid="true"' : '' %>>
+      <span class="hint" id="reference-hint"><%= T('reference_hint') %></span><%- include('partials/field-error', { msg: errors.reference, id: 'reference' }) %></div>
+    <div class="form-actions"><span class="muted small"><%= T('record_note') %></span><button class="btn" type="submit"><%- icon('check') %> <%= T('save_appointment') %></button></div>
+  </form>
+</section>
+<% } %>
+
+<% if (booking) { const d = booking.date.split('-'); %>
+<section class="card" aria-labelledby="appt-h">
+  <div class="card-head"><h2 id="appt-h"><%= T('your_appointment') %></h2><%- include('partials/status', { s: booking.status }) %></div>
+  <div class="appt">
+    <div class="datebox" aria-hidden="true"><div class="m"><%= new Intl.DateTimeFormat(lang === 'es' ? 'es-ES' : 'en-GB', { month: 'short', timeZone: 'UTC' }).format(new Date(Date.UTC(+d[0], +d[1] - 1, +d[2]))) %></div><div class="d"><%= +d[2] %></div></div>
+    <dl class="kv m0">
+      <dt><%= T('appt_when') %></dt><dd><%= view.date(booking.date, lang) %>, <%= booking.time %> <span class="muted small">(<%= tz %>)</span></dd>
+      <dt><%= T('office') %></dt><dd><%= booking.office_name %><%= booking.address ? ', ' + booking.address : '' %></dd>
+      <dt><%= T('reference') %></dt><dd><code><%= booking.reference %></code></dd>
+    </dl>
+  </div>
+  <% if (booking.status === 'confirmed') { %>
+  <div class="row mt">
+    <a class="btn secondary" href="/requests/<%= r.id %>/calendar.ics"><%- icon('download') %> <%= T('add_calendar') %></a>
+    <% if (isPast) { %>
+      <form method="post" action="/requests/<%= r.id %>/booking/status" class="inline"><input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="status" value="attended"><button class="btn"><%- icon('check') %> <%= T('mark_attended') %></button></form>
+    <% } %>
+    <form method="post" action="/requests/<%= r.id %>/booking/status" class="inline"><input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="status" value="cancelled"><button class="btn danger"><%= T('mark_cancelled') %></button></form>
+  </div>
+  <p class="muted small mt-sm"><%= T('reminders_note') %></p>
+  <% } %>
+</section>
+<% } %>
+
+<section class="card" aria-labelledby="docs-h">
+  <h2 id="docs-h"><%- icon('file-text') %> <%= T('checklist') %></h2>
+  <p class="muted small"><%= T('checklist_note') %></p>
+  <ul class="checklist">
+    <% proc.docs[lang].forEach(item => { %><li><span class="todo-icon"><%- icon('circle') %></span><span><%= item %></span></li><% }) %>
+  </ul>
+</section>
+
+<div class="grid grid-2 mt">
+  <section class="card" aria-labelledby="pref-h">
+    <h2 id="pref-h"><%= T('your_preferences') %></h2>
+    <dl class="kv m0">
+      <dt><%= T('preferred_dates') %></dt><dd><%= view.date(r.date_from, lang) %> – <%= view.date(r.date_to, lang) %></dd>
+      <dt><%= T('time_pref') %></dt><dd><%= T('tp_' + ((JSON.parse(r.answers || '{}').time_pref) || 'any')) %></dd>
+      <dt><%= T('booking_method') %></dt><dd><%= T('browser_assisted') %></dd>
+    </dl>
+    <% if (r.status === 'awaiting_booking') { %>
+      <form method="post" action="/requests/<%= r.id %>/cancel" class="mt"><input type="hidden" name="_csrf" value="<%= csrf %>"><button class="btn ghost"><%- icon('x') %> <%= T('cancel_request') %></button></form>
+    <% } %>
+  </section>
+  <section class="card" aria-labelledby="hist-h"><h2 id="hist-h"><%= T('history') %></h2><%- include('partials/events', { events }) %></section>
+</div>
 <%- include('partials/foot') %>

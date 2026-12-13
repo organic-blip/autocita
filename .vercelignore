@@ -3,6 +3,8 @@ data
 automation
 replica
 tests
+scripts
+extension
 *.md
 !README.md
 Dockerfile

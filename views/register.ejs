@@ -1,13 +1,22 @@
-<%- include('partials/head', { title: t('register') }) %>
-<div class="card narrow">
-  <h1>AutoCita</h1>
-  <p class="muted"><%= t('register') %></p>
-  <% if (error) { %><div class="error"><%= error %></div><% } %>
-  <form method="post" action="/register?lang=<%= lang %>" class="stack">
-    <label><%= t('email') %><input type="email" name="email" value="<%= email %>" required autocomplete="email"></label>
-    <label><%= t('password') %><input type="password" name="password" minlength="8" required autocomplete="new-password"></label>
-    <button class="btn"><%= t('register') %></button>
+<%- include('partials/head', { title: T('register') }) %>
+<div class="card">
+  <a class="brand" href="/login"><%- icon('calendar-check', 24) %> AutoCita</a>
+  <h1><%= T('register_title') %></h1>
+  <p class="muted"><%= T('register_sub') %></p>
+  <% if (Object.keys(errors).length) { %><div class="alert error" role="alert"><%- icon('circle-x') %><p><%= T('err_fix_below') %></p></div><% } %>
+  <form method="post" action="/register?lang=<%= lang %>" class="form" novalidate>
+    <div class="field"><label for="email"><%= T('email') %></label>
+      <input id="email" type="email" name="email" value="<%= email %>" required autocomplete="email" <%- errors.email ? 'aria-invalid="true" aria-describedby="email-error"' : '' %>>
+      <%- include('partials/field-error', { msg: errors.email, id: 'email' }) %></div>
+    <div class="field"><label for="password"><%= T('password') %></label>
+      <input id="password" type="password" name="password" required minlength="10" autocomplete="new-password" aria-describedby="password-hint<%= errors.password ? ' password-error' : '' %>" <%- errors.password ? 'aria-invalid="true"' : '' %>>
+      <span class="hint" id="password-hint"><%= T('password_hint') %></span>
+      <%- include('partials/field-error', { msg: errors.password, id: 'password' }) %></div>
+    <div class="field">
+      <label class="check"><input type="checkbox" name="terms" value="yes" required <%- errors.terms ? 'aria-invalid="true" aria-describedby="terms-error"' : '' %>> <span><%- T('terms_accept', { terms: '<a href="/terms" target="_blank" rel="noopener">' + T('terms') + '</a>', privacy: '<a href="/privacy" target="_blank" rel="noopener">' + T('privacy') + '</a>' }) %></span></label>
+      <%- include('partials/field-error', { msg: errors.terms, id: 'terms' }) %></div>
+    <button class="btn block lg" type="submit"><%= T('register') %></button>
   </form>
-  <p class="small"><%= t('have_account') %> <a href="/login"><%= t('login') %></a> · <a href="/register?lang=en">EN</a> / <a href="/register?lang=es">ES</a></p>
+  <p class="auth-foot"><%= T('have_account') %> <a href="/login"><%= T('login') %></a> · <a href="?lang=<%= lang === 'en' ? 'es' : 'en' %>" lang="<%= lang === 'en' ? 'es' : 'en' %>"><%= lang === 'en' ? 'Español' : 'English' %></a></p>
 </div>
 <%- include('partials/foot') %>

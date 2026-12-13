@@ -94,6 +94,11 @@ CREATE TABLE IF NOT EXISTS extension_tokens (
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   last_used_at TEXT
 );
+CREATE TABLE IF NOT EXISTS rate_limits (
+  key TEXT NOT NULL,
+  ts INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_rate_limits ON rate_limits(key, ts);
 CREATE INDEX IF NOT EXISTS idx_requests_due ON requests(status, next_check_at);
 CREATE INDEX IF NOT EXISTS idx_events_user ON events(user_id, id);
 `;
@@ -121,9 +126,33 @@ function wrap(client) {
   };
 }
 
+// Additive migrations only (V1 keeps working on the same database).
+const COLUMNS = [
+  ['users', 'terms_accepted_at', 'TEXT'],
+  ['requests', 'mode', "TEXT NOT NULL DEFAULT 'demo'"],
+  ['requests', 'office_note', 'TEXT'],
+  ['requests', 'answers', 'TEXT'],
+  ['bookings', 'source', "TEXT NOT NULL DEFAULT 'provider'"],
+  ['bookings', 'office_name', 'TEXT'],
+  ['bookings', 'address', 'TEXT'],
+  ['bookings', 'timezone', "TEXT NOT NULL DEFAULT 'Europe/Madrid'"],
+  ['bookings', 'status', "TEXT NOT NULL DEFAULT 'confirmed'"],
+  ['bookings', 'reminder_3d_at', 'TEXT'],
+  ['bookings', 'reminder_1d_at', 'TEXT'],
+  ['extension_tokens', 'expires_at', 'INTEGER'],
+];
+
+async function migrate(client) {
+  for (const [table, column, type] of COLUMNS) {
+    const cols = (await client.execute(`PRAGMA table_info(${table})`)).rows.map((r) => r.name);
+    if (!cols.includes(column)) await client.execute(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+  }
+}
+
 async function openDb(url = 'file:./data/autocita.db', authToken) {
   const client = createClient({ url, authToken });
   await client.executeMultiple(SCHEMA);
+  await migrate(client);
   return wrap(client);
 }
 

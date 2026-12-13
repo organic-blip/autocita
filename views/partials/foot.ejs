@@ -1,4 +1,10 @@
-  </main>
-<% if (user) { %></div><% } %>
+<% if (user) { %>
+    </main>
+    <footer class="site"><a href="/privacy"><%= T('privacy') %></a> · <a href="/terms"><%= T('terms') %></a> · <%= T('footer_independent') %></footer>
+  </div>
+</div>
+<% } else { %>
+</main>
+<% } %>
 </body>
 </html>

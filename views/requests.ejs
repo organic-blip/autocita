@@ -1,9 +1,22 @@
-<%- include('partials/head', { title: t('requests') }) %>
-<h1><%= t('requests') %></h1>
+<%- include('partials/head', { title: T('nav_requests') }) %>
+<div class="page-head"><div><h1><%= T('nav_requests') %></h1><p><%= T('requests_sub') %></p></div><a class="btn" href="/requests/new"><%- icon('plus') %> <%= T('nav_new') %></a></div>
+<nav class="tabs" aria-label="<%= T('filter') %>">
+  <a href="/requests" <%- tab === 'active' ? 'aria-current="page"' : '' %>><%= T('tab_active') %></a>
+  <a href="/requests?tab=past" <%- tab === 'past' ? 'aria-current="page"' : '' %>><%= T('tab_past') %></a>
+</nav>
 <div class="card">
-<% if (!rows.length) { %><p class="muted"><%= t('no_requests') %></p><a class="btn" href="/requests/new"><%= t('create_one') %></a><% } else { %>
-<table><thead><tr><th>#</th><th><%= t('procedure') %></th><th><%= t('province') %></th><th><%= t('status') %></th><th><%= t('created') %></th><th></th></tr></thead><tbody>
-<% rows.forEach(r => { %><tr><td><%= r.id %></td><td><%= view.procName(r.procedure, lang) %></td><td><%= view.provinceName(r.province) %></td><td><%- include('partials/status', { s: r.status }) %></td><td class="small muted"><%= r.created_at %></td><td><a href="/requests/<%= r.id %>"><%= t('view') %></a></td></tr><% }) %>
-</tbody></table><% } %>
+<% if (!rows.length) { %>
+  <div class="empty"><%- icon('calendar', 28) %><p><%= tab === 'active' ? T('empty_requests') : T('empty_past') %></p><% if (tab === 'active') { %><a class="btn" href="/requests/new"><%= T('next_request_btn') %></a><% } %></div>
+<% } else { %>
+  <ul class="list">
+  <% rows.forEach(r => { %>
+    <li class="list-row">
+      <div><a class="title" href="/requests/<%= r.id %>"><%= view.procName(r.procedure, lang) %></a>
+        <div class="muted small"><%- icon('map-pin', 14) %> <%= view.provinceName(r.province) %> · <%= r.b_date ? T('appt_on', { date: view.date(r.b_date, lang), time: r.b_time }) : T('created_ago', { when: view.ago(r.created_at, lang) }) %></div></div>
+      <%- include('partials/status', { s: r.status }) %>
+    </li>
+  <% }) %>
+  </ul>
+<% } %>
 </div>
 <%- include('partials/foot') %>

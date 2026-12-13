@@ -1,40 +1,73 @@
 const $ = (id) => document.getElementById(id);
-const LABELS = [['fullName', 'Full name'], ['docType', 'Document type'], ['docNumber', 'ID number'], ['nationality', 'Nationality'], ['phone', 'Phone'], ['email', 'Email']];
-const ERRORS = { invalid_code: 'That code is not valid. Create a new one in AutoCita Settings.', no_profile: 'Connected, but your Applicant Profile is empty. Fill it in on AutoCita first.', network: 'Could not reach AutoCita.' };
+const FIELDS = [['fullName', 'Full name'], ['docType', 'Document'], ['docNumber', 'ID number'], ['nationality', 'Nationality'], ['phone', 'Phone'], ['email', 'Email']];
+const APP = 'https://autocita-ecru.vercel.app';
+const PROBLEMS = {
+  no_profile: ['Your Applicant profile is empty. Complete it in AutoCita, then try again.', 'Complete profile', `${APP}/profile`],
+  network: ['Could not reach AutoCita. Check your internet connection.', null, null],
+  too_many_requests: ['Too many requests. Wait a minute and try again.', null, null],
+};
+const CONNECT_ERRORS = {
+  bad_format: 'That does not look like an AutoCita code. It starts with "ac_".',
+  invalid_code: 'That code is not valid. Create a new one in AutoCita Settings.',
+  expired_code: 'That code has expired. Create a new one in AutoCita Settings.',
+};
 
-async function load() {
-  const { code } = await chrome.storage.local.get('code');
-  if (!code) { $('connect').hidden = false; $('main').hidden = true; return; }
-  const res = await chrome.runtime.sendMessage({ type: 'getProfile' });
-  if (!res.ok) {
-    if (res.error === 'invalid_code') await chrome.storage.local.remove('code');
-    $('connect').hidden = false; $('main').hidden = true;
-    $('connect-msg').textContent = ERRORS[res.error] || 'Something went wrong.';
+function view(name, status, cls = '') {
+  for (const id of ['loading', 'connect', 'problem', 'main']) $(id).hidden = id !== name;
+  $('status').textContent = status; $('status').className = `badge ${cls}`;
+}
+
+function render(res) {
+  if (res.ok) return showProfile(res.profile);
+  if (['not_connected', 'invalid_code', 'expired_code'].includes(res.error)) {
+    view('connect', 'Not connected');
+    if (res.error !== 'not_connected') $('connect-msg').textContent = CONNECT_ERRORS[res.error];
     return;
   }
-  const p = res.profile;
-  $('connect').hidden = true; $('main').hidden = false;
-  $('who').textContent = `Connected: ${p.fullName}`;
-  $('fields').replaceChildren(...LABELS.map(([k, label]) => {
+  const [msg, label, href] = PROBLEMS[res.error] || ['Something went wrong. Try again.', null, null];
+  view('problem', 'Needs attention', 'amber');
+  $('problem-msg').textContent = msg;
+  $('problem-link').hidden = !href;
+  if (href) { $('problem-link').textContent = label; $('problem-link').href = href; }
+}
+
+function showProfile(p) {
+  view('main', 'Connected', 'green');
+  $('who').textContent = p.fullName;
+  $('fields').replaceChildren(...FIELDS.map(([k, label]) => {
     const row = document.createElement('div'); row.className = 'field';
-    const value = k === 'docNumber' ? `••••${String(p[k]).slice(-4)}` : p[k];
-    row.innerHTML = '<span class="label"></span><span class="value"></span><button class="copy">Copy</button>';
-    row.querySelector('.label').textContent = label;
-    row.querySelector('.value').textContent = value;
-    row.querySelector('.copy').addEventListener('click', async (e) => {
+    const l = document.createElement('span'); l.className = 'label'; l.textContent = label;
+    const v = document.createElement('span'); v.className = 'value'; v.textContent = k === 'docNumber' ? `••••${String(p[k]).slice(-4)}` : p[k];
+    const b = document.createElement('button'); b.className = 'copy'; b.textContent = 'Copy'; b.setAttribute('aria-label', `Copy ${label}`);
+    b.addEventListener('click', async () => {
       await navigator.clipboard.writeText(String(p[k]));
-      e.target.textContent = 'Copied'; setTimeout(() => { e.target.textContent = 'Copy'; }, 1500);
+      b.textContent = 'Copied'; setTimeout(() => { b.textContent = 'Copy'; }, 1500);
     });
+    row.append(l, v, b);
     return row;
   }));
 }
 
+async function load() {
+  view('loading', '…');
+  render(await chrome.runtime.sendMessage({ type: 'getProfile' }));
+}
+
 $('save').addEventListener('click', async () => {
-  const code = $('code').value.trim();
-  if (!/^ac_[a-f0-9]{48}$/.test(code)) { $('connect-msg').textContent = 'That does not look like an AutoCita code.'; return; }
-  await chrome.storage.local.set({ code });
+  $('connect-msg').textContent = '';
+  $('save').disabled = true; $('save').textContent = 'Connecting…';
+  const res = await chrome.runtime.sendMessage({ type: 'connect', code: $('code').value.trim() });
+  $('save').disabled = false; $('save').textContent = 'Connect';
+  if (!res.ok && CONNECT_ERRORS[res.error]) { $('connect-msg').textContent = CONNECT_ERRORS[res.error]; return; }
   $('code').value = '';
+  render(res);
+});
+$('code').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('save').click(); });
+$('retry').addEventListener('click', load);
+$('disconnect').addEventListener('click', async () => {
+  $('disconnect').disabled = true;
+  await chrome.runtime.sendMessage({ type: 'disconnect' });
+  $('disconnect').disabled = false;
   load();
 });
-$('disconnect').addEventListener('click', async () => { await chrome.storage.local.remove('code'); load(); });
 load();
