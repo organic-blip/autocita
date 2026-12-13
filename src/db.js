@@ -87,6 +87,13 @@ CREATE TABLE IF NOT EXISTS demo_provider_bookings (
   time TEXT NOT NULL,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+CREATE TABLE IF NOT EXISTS extension_tokens (
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL,
+  token_hash TEXT NOT NULL UNIQUE,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  last_used_at TEXT
+);
 CREATE INDEX IF NOT EXISTS idx_requests_due ON requests(status, next_check_at);
 CREATE INDEX IF NOT EXISTS idx_events_user ON events(user_id, id);
 `;

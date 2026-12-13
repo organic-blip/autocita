@@ -13,6 +13,31 @@
     <button class="btn"><%= t('save') %></button>
   </form>
 </div>
+<div class="card form-card" id="extension">
+  <h2><%= t('ext_title') %></h2>
+  <p class="small muted"><%= t('ext_hint') %></p>
+  <p><a class="btn secondary" href="/static/autocita-extension.zip" download><%= t('ext_download') %></a></p>
+  <p class="small muted"><%= t('ext_install') %></p>
+  <% if (newCode) { %>
+    <div class="warn"><%= t('ext_new_code') %></div>
+    <p><code class="code-box" id="ext-code"><%= newCode %></code></p>
+  <% } else if (extConnected) { %>
+    <p class="small"><span class="badge st-booked">✓</span> <%= t('ext_connected') %></p>
+  <% } %>
+  <div class="row gap">
+    <form method="post" action="/settings/extension">
+      <input type="hidden" name="_csrf" value="<%= csrf %>">
+      <button class="btn"><%= t('ext_create') %></button>
+    </form>
+    <% if (extConnected) { %>
+    <form method="post" action="/settings/extension/revoke">
+      <input type="hidden" name="_csrf" value="<%= csrf %>">
+      <button class="btn danger"><%= t('ext_revoke') %></button>
+    </form>
+    <% } %>
+  </div>
+  <p class="small muted"><%= t('ext_replace_note') %></p>
+</div>
 <div class="card form-card">
   <h2><%= t('privacy') %></h2>
   <form method="post" action="/settings/delete-personal" class="stack">

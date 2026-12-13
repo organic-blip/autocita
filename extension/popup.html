@@ -1,0 +1,20 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="popup.css"></head>
+<body>
+  <h1>AutoCita</h1>
+  <section id="connect" hidden>
+    <p class="muted">Paste the connection code from AutoCita → Settings → Browser extension.</p>
+    <input id="code" placeholder="ac_…" autocomplete="off">
+    <button id="save">Connect</button>
+    <p id="connect-msg" class="msg"></p>
+  </section>
+  <section id="main" hidden>
+    <p id="who" class="muted"></p>
+    <a id="open" class="btn" href="https://icp.administracionelectronica.gob.es/icpplus/index.html" target="_blank">Open official booking site</a>
+    <p class="muted small">On the official page, click <b>AutoCita: fill my details</b> (bottom right). Or copy each value:</p>
+    <div id="fields"></div>
+    <p class="muted small">You do the clicks, the SMS code and the final confirmation yourself.</p>
+    <button id="disconnect" class="link">Disconnect this browser</button>
+  </section>
+  <script src="popup.js"></script>
+</body></html>

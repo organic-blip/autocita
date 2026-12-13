@@ -2,7 +2,9 @@
 const path = require('node:path');
 const express = require('express');
 const { t, LANGS } = require('./i18n');
-const { hashPassword, verifyPassword, encrypt, token, mask } = require('./security');
+const { hashPassword, verifyPassword, encrypt, decrypt, token, mask } = require('./security');
+const crypto = require('node:crypto');
+const sha256 = (v) => crypto.createHash('sha256').update(v).digest('hex');
 const { PROVINCES, PROCEDURES, OFFICES, findOffice, findProvince, findProcedure } = require('./catalog');
 const { SCENARIOS } = require('./providers/demo');
 
@@ -230,11 +232,54 @@ function createApp({ db, engine }) {
   });
 
   // ---------- Settings ----------
-  app.get('/settings', auth, (req, res) => res.render('settings', { LANGS }));
+  const settingsView = async (req, extra = {}) => ({
+    LANGS,
+    extConnected: !!(await db.prepare('SELECT 1 FROM extension_tokens WHERE user_id = ?').get(req.user.id)),
+    newCode: null,
+    ...extra,
+  });
+  app.get('/settings', auth, async (req, res) => res.render('settings', await settingsView(req)));
+
+  // ---------- Browser extension connection ----------
+  // A connection code is shown once; only its hash is stored. Creating one replaces old ones.
+  app.post('/settings/extension', auth, async (req, res) => {
+    const code = 'ac_' + token(24);
+    await db.batch([
+      ['DELETE FROM extension_tokens WHERE user_id = ?', [req.user.id]],
+      ['INSERT INTO extension_tokens (user_id, token_hash) VALUES (?, ?)', [req.user.id, sha256(code)]],
+    ]);
+    res.set('Cache-Control', 'no-store');
+    res.render('settings', await settingsView(req, { newCode: code }));
+  });
+  app.post('/settings/extension/revoke', auth, async (req, res) => {
+    await db.prepare('DELETE FROM extension_tokens WHERE user_id = ?').run(req.user.id);
+    res.redirect('/settings?ok=ext_revoked');
+  });
+
+  // Extension API: returns the applicant profile for form filling. Bearer code required.
+  const extHits = new Map();
+  app.get('/api/ext/profile', async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const m = /^Bearer (ac_[a-f0-9]{48})$/.exec(req.headers.authorization || '');
+    if (!m) return res.status(401).json({ error: 'missing_code' });
+    const now = Date.now();
+    const hits = (extHits.get(m[1]) || []).filter((t) => now - t < 60000);
+    hits.push(now); extHits.set(m[1], hits);
+    if (hits.length > 30) return res.status(429).json({ error: 'too_many_requests' });
+    const row = await db.prepare('SELECT * FROM extension_tokens WHERE token_hash = ?').get(sha256(m[1]));
+    if (!row) return res.status(401).json({ error: 'invalid_code' });
+    await db.prepare("UPDATE extension_tokens SET last_used_at = datetime('now') WHERE id = ?").run(row.id);
+    const p = await db.prepare('SELECT * FROM profiles WHERE user_id = ?').get(row.user_id);
+    if (!p) return res.status(404).json({ error: 'no_profile' });
+    res.json({
+      fullName: p.full_name, docType: p.doc_type, docNumber: decrypt(p.doc_number_enc),
+      nationality: p.nationality, email: p.contact_email, phone: p.phone,
+    });
+  });
   app.post('/settings', auth, async (req, res) => {
     const lang = LANGS.includes(req.body.language) ? req.body.language : 'en';
     const chat = String(req.body.telegram_chat_id || '').trim();
-    if (chat && !/^-?\d{1,20}$/.test(chat)) return res.status(400).render('settings', { LANGS });
+    if (chat && !/^-?\d{1,20}$/.test(chat)) return res.status(400).render('settings', await settingsView(req));
     await db.prepare('UPDATE users SET language = ?, notify_email = ?, notify_telegram = ?, telegram_chat_id = ? WHERE id = ?')
       .run(lang, req.body.notify_email ? 1 : 0, req.body.notify_telegram ? 1 : 0, chat || null, req.user.id);
     res.redirect('/settings?ok=saved');
@@ -247,6 +292,7 @@ function createApp({ db, engine }) {
       ['DELETE FROM notifications WHERE user_id = ?', [uid]],
       ['DELETE FROM events WHERE user_id = ?', [uid]],
       ['DELETE FROM profiles WHERE user_id = ?', [uid]],
+      ['DELETE FROM extension_tokens WHERE user_id = ?', [uid]],
       ['UPDATE users SET telegram_chat_id = NULL WHERE id = ?', [uid]],
     ]);
     res.redirect('/settings?ok=deleted');
@@ -255,7 +301,7 @@ function createApp({ db, engine }) {
     const uid = req.user.id;
     await db.batch([
       ['DELETE FROM bookings WHERE request_id IN (SELECT id FROM requests WHERE user_id = ?)', [uid]],
-      ...['requests', 'notifications', 'events', 'profiles', 'sessions'].map((tbl) => [`DELETE FROM ${tbl} WHERE user_id = ?`, [uid]]),
+      ...['requests', 'notifications', 'events', 'profiles', 'sessions', 'extension_tokens'].map((tbl) => [`DELETE FROM ${tbl} WHERE user_id = ?`, [uid]]),
       ['DELETE FROM users WHERE id = ?', [uid]],
     ]);
     res.set('Set-Cookie', 'sid=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0');

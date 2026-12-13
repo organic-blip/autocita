@@ -1,0 +1,5 @@
+#autocita-fill-btn{position:fixed;right:16px;bottom:16px;z-index:2147483647;background:#1f4fd8;color:#fff;border:0;border-radius:8px;padding:10px 14px;font:600 14px system-ui,sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.2);cursor:pointer}
+#autocita-fill-btn:disabled{opacity:.6;cursor:wait}
+#autocita-toast{position:fixed;right:16px;bottom:64px;z-index:2147483647;max-width:340px;padding:10px 12px;border-radius:8px;font:14px/1.4 system-ui,sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.15)}
+#autocita-toast.ok{background:#f0fdf4;color:#15803d;border:1px solid #bbf7d0}
+#autocita-toast.err{background:#fef2f2;color:#b91c1c;border:1px solid #fecaca}

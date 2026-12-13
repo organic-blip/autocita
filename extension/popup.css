@@ -1,0 +1,11 @@
+body{width:320px;margin:0;padding:14px;font:14px/1.45 system-ui,sans-serif;color:#111827}
+h1{font-size:17px;margin:0 0 8px}
+.muted{color:#6b7280}.small{font-size:12px}
+input{width:100%;box-sizing:border-box;padding:8px;border:1px solid #e5e7eb;border-radius:8px;font:inherit;margin-bottom:8px}
+button,.btn{display:inline-block;background:#1f4fd8;color:#fff;border:0;border-radius:8px;padding:8px 12px;font:600 13px system-ui;cursor:pointer;text-decoration:none}
+.btn{display:block;text-align:center;margin:8px 0}
+.field{display:grid;grid-template-columns:95px 1fr auto;gap:6px;align-items:center;padding:5px 0;border-bottom:1px solid #f1f5f9}
+.label{color:#6b7280;font-size:12px}.value{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.copy{padding:4px 8px;font-size:12px;background:#fff;color:#111827;border:1px solid #e5e7eb}
+.link{background:none;color:#6b7280;padding:0;margin-top:8px;font-weight:400;text-decoration:underline}
+.msg{color:#b91c1c;font-size:13px}

@@ -8,7 +8,8 @@
     "start": "node --no-warnings src/server.js",
     "demo": "CHECK_INTERVAL_SEC=5 node --no-warnings src/server.js",
     "replica": "node replica/server.js",
-    "replica:book": "node automation/book-replica.js --interval 5 --verification human"
+    "replica:book": "node automation/book-replica.js --interval 5 --verification human",
+    "ext:zip": "rm -f public/autocita-extension.zip && cd extension && zip -qr ../public/autocita-extension.zip ."
   },
   "keywords": [],
   "author": "",

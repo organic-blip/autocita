@@ -60,3 +60,4 @@ dt{color:var(--muted)}dd{margin:0}
 table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--line)}th{font-size:13px;color:var(--muted);font-weight:500}
 code{background:var(--bg);padding:1px 6px;border-radius:4px}
 @media (max-width:760px){.shell{flex-direction:column}.sidebar{width:auto;height:auto;position:static;border-right:0;border-bottom:1px solid var(--line)}.sidebar nav{flex-direction:row;flex-wrap:wrap}.content{padding:16px}}
+.code-box{display:block;word-break:break-all;padding:10px;font-size:14px;user-select:all}

@@ -25,6 +25,14 @@ npm test
 
 Replica tests need Chrome/Chromium. Set `CHROME_PATH`, or run `npx playwright install chromium` and remove `executablePath`.
 
+## Browser extension (booking helper)
+
+`extension/` is a Chrome extension that fills the applicant's saved details into the official Cita Previa form while the person books. It only types into fields. It never clicks, submits, or touches CAPTCHA or SMS code fields. The applicant does every step and the final confirmation.
+
+Users download it from **Settings → Browser extension**, load it in `chrome://extensions` (Developer mode → Load unpacked), create a connection code in Settings and paste it into the extension. The code is shown once, stored only as a hash, and can be revoked. Rebuild the download with `npm run ext:zip`.
+
+Field matching uses the field labels (Spanish and English). It is tested on sample forms but not against the live government page, so the popup also has copy buttons for each value.
+
 ## Local replica and browser automation (feasibility demo)
 
 ```bash

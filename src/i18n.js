@@ -48,6 +48,11 @@ const en = {
   n_failed_s: 'Booking unsuccessful', n_failed_b: 'The booking attempt failed. We will keep checking.',
   n_verification_s: 'Action required', n_verification_b: 'The provider asked for verification. Please complete it yourself. Monitoring has stopped.',
   n_paused_s: 'Monitoring paused', n_paused_b: 'Monitoring was paused after repeated service errors. You can resume it from the dashboard.',
+  ext_title: 'Browser extension', ext_hint: 'The AutoCita extension fills your saved details into the official Cita Previa form while you book. You still click through, enter the SMS code and confirm yourself.',
+  ext_download: 'Download the extension', ext_install: 'Install: unzip it, open chrome://extensions, turn on Developer mode, click "Load unpacked" and choose the unzipped folder.',
+  ext_create: 'Create connection code', ext_new_code: 'Your connection code. Paste it into the extension now. It is shown only once.',
+  ext_connected: 'An extension is connected to your account.', ext_revoke: 'Disconnect extension', ext_revoked: 'Extension disconnected.',
+  ext_replace_note: 'Creating a new code disconnects the old one.',
   demo_suffix: ' (demo)',
 };
 
@@ -99,6 +104,11 @@ const es = {
   n_failed_s: 'Reserva fallida', n_failed_b: 'El intento de reserva falló. Seguiremos buscando.',
   n_verification_s: 'Acción necesaria', n_verification_b: 'El proveedor pide verificación. Complétala tú. La búsqueda se ha detenido.',
   n_paused_s: 'Búsqueda en pausa', n_paused_b: 'La búsqueda se pausó tras varios errores del servicio. Puedes reanudarla desde el resumen.',
+  ext_title: 'Extensión del navegador', ext_hint: 'La extensión de AutoCita rellena tus datos guardados en el formulario oficial de Cita Previa mientras reservas. Tú sigues los pasos, introduces el código SMS y confirmas.',
+  ext_download: 'Descargar la extensión', ext_install: 'Instalar: descomprime, abre chrome://extensions, activa el modo desarrollador, pulsa "Cargar descomprimida" y elige la carpeta.',
+  ext_create: 'Crear código de conexión', ext_new_code: 'Tu código de conexión. Pégalo ahora en la extensión. Solo se muestra una vez.',
+  ext_connected: 'Hay una extensión conectada a tu cuenta.', ext_revoke: 'Desconectar extensión', ext_revoked: 'Extensión desconectada.',
+  ext_replace_note: 'Crear un código nuevo desconecta el anterior.',
   demo_suffix: ' (demo)',
 };
 
