@@ -6,7 +6,7 @@ const crypto = require('node:crypto');
 function getKey() {
   const secret = process.env.APP_SECRET;
   if (secret && secret.length >= 32) return crypto.createHash('sha256').update(secret).digest();
-  const dbToken = process.env.DATABASE_AUTH_TOKEN;
+  const dbToken = process.env.TURSO_AUTH_TOKEN || process.env.DATABASE_AUTH_TOKEN;
   if (dbToken && dbToken.length >= 32) {
     return Buffer.from(crypto.hkdfSync('sha256', dbToken, 'autocita', 'field-encryption-v1', 32));
   }
