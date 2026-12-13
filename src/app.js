@@ -261,8 +261,15 @@ function createApp({ db, engine }) {
   });
 
   // Scheduled run (Vercel Cron or any external scheduler). Protected by CRON_SECRET.
+  // Without CRON_SECRET, only Vercel Cron's user agent is accepted, at most once a minute.
+  let lastCron = 0;
   app.get('/api/cron', async (req, res) => {
-    if (!process.env.CRON_SECRET || req.headers.authorization !== `Bearer ${process.env.CRON_SECRET}`) return res.status(401).json({ ok: false });
+    const secret = process.env.CRON_SECRET;
+    const allowed = secret
+      ? req.headers.authorization === `Bearer ${secret}`
+      : /vercel-cron/i.test(req.headers['user-agent'] || '') && Date.now() - lastCron > 60000;
+    if (!allowed) return res.status(401).json({ ok: false });
+    lastCron = Date.now();
     await engine.recover({ staleMs: 120000 });
     await engine.tick({ limit: 50 });
     res.json({ ok: true });

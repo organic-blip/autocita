@@ -43,8 +43,7 @@ The automation script refuses any host other than localhost.
 3. Add these environment variables:
    - `DATABASE_URL`: the Turso URL
    - `DATABASE_AUTH_TOKEN`: the Turso token
-   - `APP_SECRET`: 32+ random characters
-   - `CRON_SECRET`: random string
+   - Optional: `APP_SECRET` (32+ chars; otherwise the encryption key is derived from the database token) and `CRON_SECRET` (otherwise `/api/cron` only accepts Vercel Cron, once a minute)
 4. Deploy.
 
 How checks run on Vercel: there is no always-on worker. Due checks run when the user opens a page (pages auto-refresh every 10 seconds while a request is monitoring), when they press "Check now", and once a day from Vercel Cron (`/api/cron`; the Hobby plan allows daily only). For more frequent checks, call `/api/cron` from any free scheduler with the header `Authorization: Bearer <CRON_SECRET>`.

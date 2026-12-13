@@ -1,13 +1,17 @@
 // Password hashing, field encryption, tokens and masking.
 const crypto = require('node:crypto');
 
+// Encryption key: APP_SECRET if set, otherwise derived (HKDF) from the
+// database auth token, so a Vercel deploy needs only one secret.
 function getKey() {
   const secret = process.env.APP_SECRET;
-  if (!secret || secret.length < 32) {
-    if (process.env.NODE_ENV === 'production') throw new Error('APP_SECRET (32+ chars) is required in production');
-    return crypto.createHash('sha256').update('autocita-dev-only-secret-change-me').digest();
+  if (secret && secret.length >= 32) return crypto.createHash('sha256').update(secret).digest();
+  const dbToken = process.env.DATABASE_AUTH_TOKEN;
+  if (dbToken && dbToken.length >= 32) {
+    return Buffer.from(crypto.hkdfSync('sha256', dbToken, 'autocita', 'field-encryption-v1', 32));
   }
-  return crypto.createHash('sha256').update(secret).digest();
+  if (process.env.NODE_ENV === 'production') throw new Error('Set APP_SECRET (32+ chars) or DATABASE_AUTH_TOKEN in production');
+  return crypto.createHash('sha256').update('autocita-dev-only-secret-change-me').digest();
 }
 
 function hashPassword(pw) {
