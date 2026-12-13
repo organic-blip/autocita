@@ -9,7 +9,7 @@
       <input id="email" type="email" name="email" value="<%= email %>" required autocomplete="email" <%- errors.email ? 'aria-invalid="true" aria-describedby="email-error"' : '' %>>
       <%- include('partials/field-error', { msg: errors.email, id: 'email' }) %></div>
     <div class="field"><label for="password"><%= T('password') %></label>
-      <input id="password" type="password" name="password" required minlength="10" autocomplete="new-password" aria-describedby="password-hint<%= errors.password ? ' password-error' : '' %>" <%- errors.password ? 'aria-invalid="true"' : '' %>>
+      <div class="pw"><input id="password" type="password" name="password" required minlength="10" autocomplete="new-password" aria-describedby="password-hint<%= errors.password ? ' password-error' : '' %>" <%- errors.password ? 'aria-invalid="true"' : '' %>><button type="button" class="btn ghost pw-toggle" data-toggle-password="password" data-show="<%= T('show') %>" data-hide="<%= T('hide') %>" aria-pressed="false" hidden><%= T('show') %></button></div>
       <span class="hint" id="password-hint"><%= T('password_hint') %></span>
       <%- include('partials/field-error', { msg: errors.password, id: 'password' }) %></div>
     <div class="field">
@@ -19,4 +19,5 @@
   </form>
   <p class="auth-foot"><%= T('have_account') %> <a href="/login"><%= T('login') %></a> · <a href="?lang=<%= lang === 'en' ? 'es' : 'en' %>" lang="<%= lang === 'en' ? 'es' : 'en' %>"><%= lang === 'en' ? 'Español' : 'English' %></a></p>
 </div>
+<script src="/static/password.js"></script>
 <%- include('partials/foot') %>

@@ -6,10 +6,11 @@
   <% if (error) { %><div class="alert error" role="alert"><%- icon('circle-x') %><p><%= error %></p></div><% } %>
   <form method="post" action="/login" class="form" novalidate>
     <div class="field"><label for="email"><%= T('email') %></label><input id="email" type="email" name="email" value="<%= email %>" required autocomplete="email" autofocus></div>
-    <div class="field"><label for="password"><%= T('password') %></label><input id="password" type="password" name="password" required autocomplete="current-password"></div>
+    <div class="field"><label for="password"><%= T('password') %></label><div class="pw"><input id="password" type="password" name="password" required autocomplete="current-password"><button type="button" class="btn ghost pw-toggle" data-toggle-password="password" data-show="<%= T('show') %>" data-hide="<%= T('hide') %>" aria-pressed="false" hidden><%= T('show') %></button></div></div>
     <button class="btn block lg" type="submit"><%= T('login') %></button>
   </form>
   <p class="auth-foot"><a href="/forgot"><%= T('forgot_link') %></a></p>
   <p class="auth-foot"><%= T('no_account') %> <a href="/register?lang=<%= lang %>"><%= T('register') %></a> · <a href="?lang=<%= lang === 'en' ? 'es' : 'en' %>" lang="<%= lang === 'en' ? 'es' : 'en' %>"><%= lang === 'en' ? 'Español' : 'English' %></a></p>
 </div>
+<script src="/static/password.js"></script>
 <%- include('partials/foot') %>

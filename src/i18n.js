@@ -5,7 +5,7 @@ const en = {
   account_menu: 'Account menu', main_nav: 'Main navigation', menu: 'Menu', logout: 'Sign out',
   nav_overview: 'Dashboard', nav_new: 'New request', nav_requests: 'My appointments', nav_profile: 'Applicant profile',
   nav_activity: 'Activity', nav_notifications: 'Notifications', nav_settings: 'Settings', nav_demo: 'Demo simulator',
-  unread: 'unread', unread_label: 'Unread', ext_code_ready: 'Code ready', privacy: 'Privacy notice', terms: 'Terms of use', demo: 'Demo', demo_suffix: ' (demo)',
+  show: 'Show', hide: 'Hide', unread: 'unread', unread_label: 'Unread', ext_code_ready: 'Code ready', privacy: 'Privacy notice', terms: 'Terms of use', demo: 'Demo', demo_suffix: ' (demo)',
   footer_independent: 'AutoCita is an independent tool. It is not part of, or endorsed by, the Spanish government.',
 
   st_awaiting_booking: 'Awaiting booking', st_booked: 'Booked', st_completed: 'Completed', st_cancelled: 'Cancelled',
@@ -197,7 +197,7 @@ const es = {
   account_menu: 'Menú de la cuenta', main_nav: 'Navegación principal', menu: 'Menú', logout: 'Cerrar sesión',
   nav_overview: 'Panel', nav_new: 'Nueva solicitud', nav_requests: 'Mis citas', nav_profile: 'Perfil del solicitante',
   nav_activity: 'Actividad', nav_notifications: 'Notificaciones', nav_settings: 'Ajustes', nav_demo: 'Simulador demo',
-  unread: 'sin leer', unread_label: 'Sin leer', ext_code_ready: 'Código listo', privacy: 'Aviso de privacidad', terms: 'Condiciones de uso', demo: 'Demo', demo_suffix: ' (demo)',
+  show: 'Mostrar', hide: 'Ocultar', unread: 'sin leer', unread_label: 'Sin leer', ext_code_ready: 'Código listo', privacy: 'Aviso de privacidad', terms: 'Condiciones de uso', demo: 'Demo', demo_suffix: ' (demo)',
   footer_independent: 'AutoCita es una herramienta independiente. No forma parte del Gobierno de España ni está avalada por él.',
 
   st_awaiting_booking: 'Pendiente de reservar', st_booked: 'Reservada', st_completed: 'Completada', st_cancelled: 'Cancelada',

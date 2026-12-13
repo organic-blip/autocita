@@ -241,3 +241,7 @@ a.link-card:hover { border-color: #93C5FD; }
 .prereq { display: none; }
 form:has(input[value="fingerprints"]:checked) .prereq, form:has(input[value="tie_collection"]:checked) .prereq { display: block; }
 .demo-offices { display: grid; gap: var(--s2); }
+
+.pw { position: relative; }
+.pw input { padding-right: 76px; }
+.pw-toggle { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); min-height: 36px; padding: 0 10px; font-size: 13px; }
