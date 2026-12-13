@@ -85,6 +85,10 @@ test('full user journey to a demo confirmation', async () => {
     assert.equal(r.location, '/settings?ok=deleted');
     assert.equal((await db.prepare('SELECT COUNT(*) c FROM profiles').get()).c, 0);
     assert.equal((await db.prepare('SELECT COUNT(*) c FROM bookings').get()).c, 0);
+
+    // Registering again with a stale login cookie must not hit the CSRF check
+    r = await c.req('POST', '/register', { email: 'second@example.test', password: 'second-password' });
+    assert.equal(r.location, '/profile');
   } finally {
     server.close();
   }

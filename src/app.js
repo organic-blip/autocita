@@ -56,8 +56,10 @@ function createApp({ db, engine }) {
     res.locals.csrf = req.session?.csrf || '';
     res.locals.path = req.path;
     res.locals.flash = req.query.ok ? t(lang, req.query.ok) : null;
-    if (req.method === 'POST' && req.session && req.body?._csrf !== req.session.csrf) {
-      return res.status(403).send('Invalid CSRF token');
+    // Login/register run before a session exists: protected by SameSite=Lax cookies instead.
+    const preAuth = ['/login', '/register'].includes(req.path);
+    if (req.method === 'POST' && req.session && !preAuth && req.body?._csrf !== req.session.csrf) {
+      return res.status(403).render('error', { message: 'This form expired. Please go back, refresh the page and try again.' });
     }
     if (req.method === 'POST' && !req.session && !['/login', '/register'].includes(req.path)) {
       return res.status(403).send('Not signed in');
@@ -96,7 +98,7 @@ function createApp({ db, engine }) {
 
   // ---------- Auth ----------
   app.get('/', (req, res) => res.redirect(req.user ? '/overview' : '/login'));
-  app.get('/login', (req, res) => res.render('login', { error: null, email: '' }));
+  app.get('/login', (req, res) => req.user ? res.redirect('/overview') : res.render('login', { error: null, email: '' }));
   app.post('/login', async (req, res) => {
     const ip = req.ip;
     if (tooManyAttempts(ip)) return res.status(429).render('login', { error: 'Too many attempts. Try again later.', email: '' });
@@ -109,7 +111,7 @@ function createApp({ db, engine }) {
     await startSession(res, u.id);
     res.redirect('/overview');
   });
-  app.get('/register', (req, res) => res.render('register', { error: null, email: '' }));
+  app.get('/register', (req, res) => req.user ? res.redirect('/overview') : res.render('register', { error: null, email: '' }));
   app.post('/register', async (req, res) => {
     const email = String(req.body.email || '').trim().toLowerCase();
     const pw = String(req.body.password || '');
