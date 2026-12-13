@@ -12,5 +12,5 @@
   <p class="auth-foot"><a href="/forgot"><%= T('forgot_link') %></a></p>
   <p class="auth-foot"><%= T('no_account') %> <a href="/register?lang=<%= lang %>"><%= T('register') %></a> · <a href="?lang=<%= lang === 'en' ? 'es' : 'en' %>" lang="<%= lang === 'en' ? 'es' : 'en' %>"><%= lang === 'en' ? 'Español' : 'English' %></a></p>
 </div>
-<script src="/static/password.js"></script>
+<script src="<%= asset('password.js') %>"></script>
 <%- include('partials/foot') %>

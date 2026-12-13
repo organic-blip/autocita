@@ -32,5 +32,5 @@
     <li class="list-row"><a class="title" href="/demo/<%= r.id %>"><%= view.procName(r.procedure, lang) %> · <%= view.provinceName(r.province) %></a><span class="row"><span class="badge demo"><%= T('demo') %></span><%- include('partials/status', { s: r.status }) %></span></li>
   <% }) %></ul><% } %>
 </section>
-<script src="/static/demo.js"></script>
+<script src="<%= asset('demo.js') %>"></script>
 <%- include('partials/foot') %>

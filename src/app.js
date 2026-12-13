@@ -65,6 +65,8 @@ function createApp({ db, engine }) {
     });
     next();
   });
+  // Cache-busting: asset URLs carry a hash of the public files, so new deploys are never served stale CSS/JS.
+  const ASSET_V = (() => { const h = require('node:crypto').createHash('sha256'); const dir = path.join(__dirname, '..', 'public'); for (const f of require('node:fs').readdirSync(dir).filter((n) => /\.(css|js)$/.test(n)).sort()) h.update(require('node:fs').readFileSync(path.join(dir, f))); return h.digest('hex').slice(0, 10); })();
   app.use('/static', express.static(path.join(__dirname, '..', 'public'), { maxAge: PROD ? '1h' : 0 }));
 
   // ---------- Session, CSRF, locals ----------
@@ -83,7 +85,7 @@ function createApp({ db, engine }) {
     Object.assign(res.locals, {
       lang, LANGS, user: req.user, csrf: req.session?.csrf || '', path: req.path, icon, view, T, t: T,
       flash: /^[a-z_]{1,40}$/.test(req.query.ok || '') ? T(`ok_${req.query.ok}`) : null,
-      unread: 0, demoEnabled: DEMO_ENABLED,
+      unread: 0, demoEnabled: DEMO_ENABLED, asset: (p) => `/static/${p}?v=${ASSET_V}`,
     });
     if (req.method === 'POST' && !['/login', '/register'].includes(req.path) && !req.path.startsWith('/api/')) {
       if (!req.session) return res.status(403).render('error', { title: T('err_signed_out'), message: T('err_signed_out_body') });

@@ -19,5 +19,5 @@
   </form>
   <p class="auth-foot"><%= T('have_account') %> <a href="/login"><%= T('login') %></a> · <a href="?lang=<%= lang === 'en' ? 'es' : 'en' %>" lang="<%= lang === 'en' ? 'es' : 'en' %>"><%= lang === 'en' ? 'Español' : 'English' %></a></p>
 </div>
-<script src="/static/password.js"></script>
+<script src="<%= asset('password.js') %>"></script>
 <%- include('partials/foot') %>
