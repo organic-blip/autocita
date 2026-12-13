@@ -1,0 +1,6 @@
+<% if (!events.length) { %><p class="muted"><%= t('no_activity') %></p><% } else { %>
+<ul class="events">
+<% events.forEach(e => { %>
+  <li class="ev-<%= e.type %>"><span class="dot"></span><span><%= t('ev_' + e.type) %><% if (e.detail) { %> <span class="muted">· <%= e.detail %></span><% } %></span><time class="muted small"><%= e.created_at %> UTC</time></li>
+<% }) %>
+</ul><% } %>

@@ -1,0 +1,9 @@
+<%- include('partials/head', { title: t('requests') }) %>
+<h1><%= t('requests') %></h1>
+<div class="card">
+<% if (!rows.length) { %><p class="muted"><%= t('no_requests') %></p><a class="btn" href="/requests/new"><%= t('create_one') %></a><% } else { %>
+<table><thead><tr><th>#</th><th><%= t('procedure') %></th><th><%= t('province') %></th><th><%= t('status') %></th><th><%= t('created') %></th><th></th></tr></thead><tbody>
+<% rows.forEach(r => { %><tr><td><%= r.id %></td><td><%= view.procName(r.procedure, lang) %></td><td><%= view.provinceName(r.province) %></td><td><%- include('partials/status', { s: r.status }) %></td><td class="small muted"><%= r.created_at %></td><td><a href="/requests/<%= r.id %>"><%= t('view') %></a></td></tr><% }) %>
+</tbody></table><% } %>
+</div>
+<%- include('partials/foot') %>

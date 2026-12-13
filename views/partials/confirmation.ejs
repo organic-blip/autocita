@@ -1,0 +1,13 @@
+<div class="card confirm">
+  <h2><%= t('confirmation') %></h2>
+  <% if (b.is_demo) { %><div class="warn"><%= t('demo_conf') %></div><% } %>
+  <dl class="grid2">
+    <dt><%= t('date') %></dt><dd><%= b.date %></dd>
+    <dt><%= t('time') %></dt><dd><%= b.time %></dd>
+    <dt><%= t('office') %></dt><dd><%= view.officeName(b.office_id) %></dd>
+    <dt><%= t('address') %></dt><dd><%= view.officeAddress(b.office_id) %></dd>
+    <dt><%= t('procedure') %></dt><dd><%= view.procName(r.procedure, lang) %></dd>
+    <dt><%= t('reference') %></dt><dd><code><%= b.reference %></code></dd>
+    <dt><%= t('booking_status') %></dt><dd><%- include('status', { s: 'booked' }) %></dd>
+  </dl>
+</div>

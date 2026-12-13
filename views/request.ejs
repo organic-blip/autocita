@@ -1,0 +1,18 @@
+<%- include('partials/head', { title: '#' + r.id }) %>
+<h1><%= view.procName(r.procedure, lang) %> <%- include('partials/status', { s: r.status }) %></h1>
+<div class="cards">
+  <section class="card">
+    <dl class="grid2">
+      <dt><%= t('province') %></dt><dd><%= view.provinceName(r.province) %></dd>
+      <dt><%= t('offices') %></dt><dd><%= JSON.parse(r.offices).map(view.officeName).join(', ') %></dd>
+      <dt><%= t('date_from') %> – <%= t('date_to') %></dt><dd><%= r.date_from %> – <%= r.date_to %></dd>
+      <dt><%= t('time_from') %> – <%= t('time_to') %></dt><dd><%= r.time_from %> – <%= r.time_to %></dd>
+      <dt><%= t('last_check') %></dt><dd><%= view.fmtTs(r.last_check_at) || t('never') %></dd>
+      <dt><%= t('demo_scenario') %></dt><dd><code><%= r.demo_scenario %></code></dd>
+    </dl>
+    <%- include('partials/controls', { r }) %>
+  </section>
+  <% if (booking) { %><%- include('partials/confirmation', { b: booking, r }) %><% } %>
+</div>
+<section class="card"><h2><%= t('activity') %></h2><%- include('partials/events', { events }) %></section>
+<%- include('partials/foot') %>

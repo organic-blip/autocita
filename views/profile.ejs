@@ -1,0 +1,22 @@
+<%- include('partials/head', { title: t('profile') }) %>
+<h1><%= t('profile') %></h1>
+<div class="card form-card">
+  <p class="warn"><%= t('profile_hint') %></p>
+  <% if (error) { %><div class="error"><%= error %></div><% } %>
+  <form method="post" action="/profile" class="stack">
+    <input type="hidden" name="_csrf" value="<%= csrf %>">
+    <label><%= t('full_name') %><input name="full_name" value="<%= p ? p.full_name : '' %>" required maxlength="120"></label>
+    <div class="row gap">
+      <label class="grow"><%= t('doc_type') %><select name="doc_type"><% DOC_TYPES.forEach(d => { %><option <%= p && p.doc_type === d ? 'selected' : '' %>><%= d %></option><% }) %></select></label>
+      <label class="grow"><%= t('doc_number') %><input name="doc_number" autocomplete="off" <%= p ? '' : 'required' %> placeholder="<%= p ? mask(p.doc_last4) : 'X0000000T' %>">
+        <% if (p) { %><span class="small muted"><%= t('stored_as') %> <%= mask(p.doc_last4) %>. <%= t('leave_blank_keep') %></span><% } %></label>
+    </div>
+    <label><%= t('nationality') %><input name="nationality" value="<%= p ? p.nationality : '' %>" required maxlength="60"></label>
+    <div class="row gap">
+      <label class="grow"><%= t('contact_email') %><input type="email" name="contact_email" value="<%= p ? p.contact_email : '' %>" required></label>
+      <label class="grow"><%= t('phone') %><input name="phone" value="<%= p ? p.phone : '' %>" required placeholder="+34 600 000 000"></label>
+    </div>
+    <button class="btn"><%= t('save') %></button>
+  </form>
+</div>
+<%- include('partials/foot') %>

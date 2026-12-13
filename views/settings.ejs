@@ -1,0 +1,29 @@
+<%- include('partials/head', { title: t('settings') }) %>
+<h1><%= t('settings') %></h1>
+<div class="card form-card">
+  <form method="post" action="/settings" class="stack">
+    <input type="hidden" name="_csrf" value="<%= csrf %>">
+    <label><%= t('language') %><select name="language"><% LANGS.forEach(l => { %><option value="<%= l %>" <%= user.language === l ? 'selected' : '' %>><%= l === 'en' ? 'English' : 'Español' %></option><% }) %></select></label>
+    <fieldset><legend><%= t('notif_prefs') %></legend>
+      <p class="small muted"><%= t('in_app_always') %></p>
+      <label class="check"><input type="checkbox" name="notify_email" value="1" <%= user.notify_email ? 'checked' : '' %>> <%= t('email_notif') %></label>
+      <label class="check"><input type="checkbox" name="notify_telegram" value="1" <%= user.notify_telegram ? 'checked' : '' %>> <%= t('telegram_notif') %></label>
+      <label><%= t('telegram_chat') %><input name="telegram_chat_id" value="<%= user.telegram_chat_id || '' %>" inputmode="numeric"></label>
+    </fieldset>
+    <button class="btn"><%= t('save') %></button>
+  </form>
+</div>
+<div class="card form-card">
+  <h2><%= t('privacy') %></h2>
+  <form method="post" action="/settings/delete-personal" class="stack">
+    <input type="hidden" name="_csrf" value="<%= csrf %>">
+    <p class="small muted"><%= t('delete_personal_hint') %></p>
+    <button class="btn danger"><%= t('delete_personal') %></button>
+  </form>
+  <form method="post" action="/settings/delete-account" class="stack">
+    <input type="hidden" name="_csrf" value="<%= csrf %>">
+    <p class="small muted"><%= t('delete_account_hint') %></p>
+    <button class="btn danger"><%= t('delete_account') %></button>
+  </form>
+</div>
+<%- include('partials/foot') %>

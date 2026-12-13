@@ -1,0 +1,33 @@
+<%- include('partials/head', { title: t('overview') }) %>
+<h1><%= t('overview') %></h1>
+<div class="cards">
+  <section class="card">
+    <h2><%= t('active_request') %></h2>
+    <% if (!active) { %>
+      <p class="muted"><%= t('none_active') %></p>
+      <a class="btn" href="/requests/new"><%= t('create_one') %></a>
+    <% } else { const r = active; %>
+      <dl class="grid2">
+        <dt><%= t('status') %></dt><dd><%- include('partials/status', { s: r.status }) %></dd>
+        <dt><%= t('province') %></dt><dd><%= view.provinceName(r.province) %></dd>
+        <dt><%= t('procedure') %></dt><dd><%= view.procName(r.procedure, lang) %></dd>
+        <dt><%= t('offices') %></dt><dd><%= JSON.parse(r.offices).map(view.officeName).join(', ') %></dd>
+        <dt><%= t('last_check') %></dt><dd><%= view.fmtTs(r.last_check_at) || t('never') %></dd>
+      </dl>
+      <div class="row gap"><a class="btn secondary" href="/requests/<%= r.id %>"><%= t('view') %></a><%- include('partials/controls', { r, back: 'overview' }) %></div>
+    <% } %>
+  </section>
+  <% if (latestBooked) { %>
+    <%- include('partials/confirmation', { b: latestBooked, r: latestBooked }) %>
+  <% } %>
+</div>
+<div class="cards">
+  <section class="card"><h2><%= t('recent_activity') %></h2><%- include('partials/events', { events }) %></section>
+  <section class="card"><h2><%= t('notifications') %></h2>
+    <% if (!notes.length) { %><p class="muted"><%= t('no_activity') %></p><% } %>
+    <ul class="notes"><% notes.forEach(n => { %>
+      <li><span class="tag"><%= n.channel %><%= n.delivery === 'preview' ? ' · ' + t('preview') : '' %></span> <strong><%= n.subject %></strong><br><span class="muted small"><%= n.body %></span></li>
+    <% }) %></ul>
+  </section>
+</div>
+<%- include('partials/foot') %>

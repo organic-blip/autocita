@@ -1,0 +1,16 @@
+<div class="row gap">
+<% const acts = r.status === 'monitoring' ? ['pause','cancel'] : r.status === 'paused' ? ['resume','cancel'] : r.status === 'action_required' ? ['cancel'] : []; %>
+<% acts.forEach(a => { %>
+  <form method="post" action="/requests/<%= r.id %>/<%= a %>">
+    <input type="hidden" name="_csrf" value="<%= csrf %>">
+    <% if (typeof back !== 'undefined') { %><input type="hidden" name="back" value="<%= back %>"><% } %>
+    <button class="btn <%= a === 'cancel' ? 'danger' : 'secondary' %>"><%= t(a) %></button>
+  </form>
+<% }) %>
+<% if (r.status === 'monitoring' && r.provider === 'demo') { %>
+  <form method="post" action="/requests/<%= r.id %>/check-now">
+    <input type="hidden" name="_csrf" value="<%= csrf %>">
+    <button class="btn">Check now (demo)</button>
+  </form>
+<% } %>
+</div>

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="<%= lang %>">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title><%= typeof title !== 'undefined' ? title + ' · ' : '' %>AutoCita</title>
+<link rel="stylesheet" href="/static/style.css">
+<% if (typeof autoRefresh !== 'undefined' && autoRefresh) { %><meta http-equiv="refresh" content="10"><% } %>
+</head>
+<body>
+<% if (user) { %>
+<div class="shell">
+  <aside class="sidebar">
+    <div class="brand">AutoCita</div>
+    <nav>
+      <% [['/overview','nav_overview'],['/requests/new','nav_new'],['/requests','nav_requests'],['/profile','nav_profile'],['/activity','nav_activity'],['/settings','nav_settings']].forEach(([href,key]) => { %>
+        <a href="<%= href %>" class="<%= (path === href) ? 'active' : '' %>"><%= t(key) %></a>
+      <% }) %>
+    </nav>
+    <form method="post" action="/logout" class="logout">
+      <input type="hidden" name="_csrf" value="<%= csrf %>">
+      <span class="muted small"><%= user.email %></span>
+      <button class="link">⟶ <%= t('logout') %></button>
+    </form>
+  </aside>
+  <main class="content">
+    <div class="demo-banner"><%= t('demo_badge') %></div>
+    <% if (flash) { %><div class="flash"><%= flash %></div><% } %>
+<% } else { %>
+<main class="auth">
+<% } %>
