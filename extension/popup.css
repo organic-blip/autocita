@@ -1,3 +1,4 @@
+*{box-sizing:border-box}
 body{width:320px;margin:0;padding:14px;font:14px/1.45 system-ui,sans-serif;color:#111827}
 h1{font-size:17px;margin:0 0 8px}
 .muted{color:#6b7280}.small{font-size:12px}
