@@ -1,6 +1,6 @@
 // Appointment reminders (3 days and 1 day before), for customer-recorded bookings.
 // Runs from the daily cron and whenever the user opens a page.
-const { zonedToUtc } = require('./time');
+const { zonedToUtc, formatDate } = require('./time');
 const { findProcedure } = require('./catalog');
 const { notify } = require('./notify');
 
@@ -25,7 +25,7 @@ async function runReminders(db, { userId, now = Date.now() } = {}) {
     if (!won) continue;
     const proc = findProcedure(b.procedure);
     await notify(db, b.user_id, `reminder_${kind}`, {
-      procedure: proc ? proc[b.language] || proc.en : b.procedure, date: b.date, time: b.time, office: b.office_name || '',
+      procedure: proc ? proc[b.language] || proc.en : b.procedure, date: formatDate(b.date, b.language), time: b.time, office: b.office_name || '',
     });
     await db.prepare('INSERT INTO events (user_id, request_id, type) VALUES (?, ?, ?)').run(b.user_id, b.request_id, 'reminder_sent');
     sent++;
