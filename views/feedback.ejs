@@ -1,0 +1,14 @@
+<%- include('partials/head', { title: T('fb_title') }) %>
+<section class="card">
+  <a class="brand" href="/">AutoCita</a>
+  <h1><%= T('fb_title') %></h1>
+  <% if (outcome) { %>
+    <div class="alert success" role="status"><%- icon('circle-check') %><p><%= T('fb_thanks') %></p></div>
+  <% } else { %>
+    <p class="muted"><%= T('fb_sub') %></p>
+    <form method="post" action="/api/feedback/<%= token %>" class="stack">
+      <% FEEDBACK.forEach(o => { %><button class="btn <%= o === 'booked' ? '' : 'secondary' %> block" name="outcome" value="<%= o %>"><%= T('fb_' + o) %></button><% }) %>
+    </form>
+  <% } %>
+</section>
+<%- include('partials/foot') %>

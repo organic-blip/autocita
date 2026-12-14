@@ -1,0 +1,5 @@
+<% const clk = (ms) => new Intl.DateTimeFormat(lang === 'es' ? 'es-ES' : 'en-GB', { timeZone: st.tz || 'Europe/Madrid', hour: '2-digit', minute: '2-digit' }).format(new Date(ms)); %>
+<% if (st.state === 'available') { %><span class="badge green"><%- icon('calendar-check', 14) %> <%= T('st_available', { seen: clk(st.observedAt), expires: clk(st.expiresAt) }) %></span>
+<% } else if (st.state === 'unavailable') { %><span class="badge"><%- icon('calendar-x', 14) %> <%= T('st_unavailable', { seen: clk(st.observedAt) }) %></span>
+<% } else if (st.state === 'not_covered') { %><span class="badge amber"><%= T('st_not_covered', { province: view.provinceName(st.pilot.province), procedure: view.procName(st.pilot.procedure, lang) }) %></span>
+<% } else { %><span class="badge"><%= T('st_unknown') %></span><% } %>

@@ -22,17 +22,15 @@
       </div>
       <dl class="kv">
         <dt><%= T('monitoring_status') %></dt><dd><%= active ? T('mon_active') : T('mon_paused') %></dd>
-        <dt><%= T('availability') %></dt><dd>
-          <% if (st.availability === 'reported') { %><span class="badge green"><%- icon('calendar-check', 14) %> <%= T('av_reported', { when: view.ago(st.lastAvailable, lang) }) %></span>
-          <% } else if (st.availability === 'none') { %><span class="badge"><%- icon('calendar-x', 14) %> <%= T('av_none') %></span>
-          <% } else { %><span class="badge"><%= T('av_unknown') %></span><% } %></dd>
-        <dt><%= T('last_report') %></dt><dd><%= st.lastCheck ? view.ago(st.lastCheck, lang) : T('no_reports') %></dd>
+        <dt><%= T('availability') %></dt><dd><%- include('partials/alert-status', { st }) %></dd>
+        <% if (st.state !== 'not_covered') { %>
+        <dt><%= T('last_observation') %></dt><dd><%= st.lastObservation ? view.ago(st.lastObservation, lang) : T('no_reports') %></dd>
+        <dt><%= T('reports_24h') %></dt><dd><%= st.reports24h %></dd>
+        <% } %>
         <dt><%= T('last_alert') %></dt><dd><%= a.last_notified_at ? view.ago(a.last_notified_at, lang) : T('never') %></dd>
-        <dt><%= T('coverage') %></dt><dd><%= st.reporters %></dd>
       </dl>
-      <% if (active && !st.reporters) { %><p class="hint"><%= T('coverage_low') %></p><% } %>
       <div class="row mt-sm">
-        <% if (st.availability === 'reported') { %><a class="btn" href="<%= OFFICIAL_URL %>" target="_blank" rel="noopener"><%- icon('external-link') %> <%= T('open_official') %></a><% } %>
+        <% if (st.state === 'available') { %><a class="btn" href="<%= OFFICIAL_URL %>" target="_blank" rel="noopener"><%- icon('external-link') %> <%= T('open_official') %></a><% } %>
         <form method="post" action="/alerts/<%= a.id %>/<%= active ? 'pause' : 'resume' %>" class="inline"><input type="hidden" name="_csrf" value="<%= csrf %>"><button class="btn secondary"><%- icon(active ? 'pause' : 'play') %> <%= active ? T('pause') : T('resume') %></button></form>
         <form method="post" action="/alerts/<%= a.id %>/delete" class="inline"><input type="hidden" name="_csrf" value="<%= csrf %>"><button class="btn ghost"><%- icon('trash-2') %> <%= T('delete_alert') %></button></form>
       </div>

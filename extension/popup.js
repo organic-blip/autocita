@@ -7,7 +7,7 @@ const PROBLEMS = {
   too_many_requests: ['Too many requests. Wait a minute and try again.', null, null],
 };
 const CONNECT_ERRORS = {
-  bad_format: 'That does not look like an AutoCita code. It starts with "ac_".',
+  bad_format: 'That does not look like an AutoCita code. It starts with "ac_" (customers) or "pt_" (partners).',
   invalid_code: 'That code is not valid. Create a new one in AutoCita Settings.',
   expired_code: 'That code has expired. Create a new one in AutoCita Settings.',
 };
@@ -18,6 +18,7 @@ function view(name, status, cls = '') {
 }
 
 function render(res) {
+  if (res.ok && res.partner) { view('main', 'Partner', 'green'); $('who').textContent = `${res.partner.name} (verified partner)`; $('fields').replaceChildren(); return; }
   if (res.ok) return showProfile(res.profile);
   if (['not_connected', 'invalid_code', 'expired_code'].includes(res.error)) {
     view('connect', 'Not connected');

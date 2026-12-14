@@ -1,6 +1,7 @@
 // Talks to AutoCita on demand. The profile is never stored by the extension.
 const API_BASE = 'https://autocita-ecru.vercel.app';
-const CODE_RE = /^ac_[a-f0-9]{48}$/;
+const CODE_RE = /^(ac|pt)_[a-f0-9]{48}$/; // ac_ = customer, pt_ = verified partner
+const isPartner = async () => String((await chrome.storage.local.get('code')).code || '').startsWith('pt_');
 
 async function call(path, method = 'GET', body) {
   const { code } = await chrome.storage.local.get('code');
@@ -23,20 +24,33 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (sender.id !== chrome.runtime.id) return false;
   (async () => {
     switch (msg?.type) {
-      case 'getProfile': { const r = await call('/api/ext/profile'); return r.ok ? { ok: true, profile: r.data } : r; }
+      case 'getProfile': {
+        if (await isPartner()) { const r = await call('/api/partner/context'); return r.ok ? { ok: true, partner: r.data.partner } : r; }
+        const r = await call('/api/ext/profile'); return r.ok ? { ok: true, profile: r.data } : r;
+      }
       case 'connect': {
         if (!CODE_RE.test(String(msg.code || ''))) return { ok: false, error: 'bad_format' };
         await chrome.storage.local.set({ code: msg.code });
-        const r = await call('/api/ext/profile');
+        const partner = msg.code.startsWith('pt_');
+        const r = await call(partner ? '/api/partner/context' : '/api/ext/profile');
         if (!r.ok && r.error !== 'no_profile' && r.error !== 'network') await chrome.storage.local.remove('code');
-        return r.ok ? { ok: true, profile: r.data } : r;
+        if (!r.ok) return r;
+        return partner ? { ok: true, partner: r.data.partner } : { ok: true, profile: r.data };
       }
-      case 'getContext': { const r = await call('/api/ext/context'); return r.ok ? { ok: true, context: r.data } : r; }
+      case 'getContext': {
+        const partner = await isPartner();
+        const r = await call(partner ? '/api/partner/context' : '/api/ext/context');
+        return r.ok ? { ok: true, context: { ...r.data, partner } } : r;
+      }
       case 'share': {
         const p = msg.report || {};
-        const report = { province: String(p.province || '').slice(0, 40), procedure: String(p.procedure || '').slice(0, 40), office: String(p.office || '').slice(0, 80), state: p.state === 'available' ? 'available' : 'none' };
-        const r = await call('/api/ext/sighting', 'POST', report);
-        return r.ok ? { ok: true, notified: r.data.notified || 0 } : r;
+        const partner = await isPartner();
+        const report = {
+          province: String(p.province || '').slice(0, 40), procedure: String(p.procedure || '').slice(0, 40), office: String(p.office || '').slice(0, 80),
+          state: p.state === 'available' ? 'available' : (partner ? 'unavailable' : 'none'), observedAt: Number(p.observedAt) || Date.now(),
+        };
+        const r = await call(partner ? '/api/partner/report' : '/api/ext/sighting', 'POST', report);
+        return r.ok ? { ok: true, notified: r.data.notified || 0, verified: !!r.data.verified } : r;
       }
       case 'disconnect': { await call('/api/ext/disconnect', 'POST'); await chrome.storage.local.remove('code'); return { ok: true }; }
       default: return { ok: false, error: 'unknown' };

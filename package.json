@@ -10,7 +10,9 @@
     "replica": "node replica/server.js",
     "replica:book": "node automation/book-replica.js --interval 5 --verification human",
     "ext:zip": "rm -f public/autocita-extension.zip && cd extension && zip -qr ../public/autocita-extension.zip .",
-    "icons": "node scripts/build-icons.js"
+    "icons": "node scripts/build-icons.js",
+    "partner": "node scripts/partner.js",
+    "pilot:report": "node scripts/pilot-report.js"
   },
   "keywords": [],
   "author": "",

@@ -34,9 +34,8 @@
   <ul class="list">
     <% alertRows.slice(0, 5).forEach(a => { const active = a.status === 'active'; %>
       <li class="list-row"><span><strong><%= view.procName(a.procedure, lang) %></strong> <span class="muted">· <%= view.provinceName(a.province) %><%= a.office ? ' · ' + a.office : '' %></span>
-          <br><span class="muted small"><%= T('last_report') %>: <%= a.st.lastCheck ? view.ago(a.st.lastCheck, lang) : T('no_reports') %></span></span>
-        <span class="row"><% if (a.st.availability === 'reported') { %><span class="badge green"><%= T('av_reported', { when: view.ago(a.st.lastAvailable, lang) }) %></span><% } %>
-          <span class="badge <%= active ? 'green' : 'amber' %>"><%= active ? T('alert_active') : T('alert_paused') %></span></span></li>
+          <br><%- include('partials/alert-status', { st: a.st }) %></span>
+        <span class="badge <%= active ? 'green' : 'amber' %>"><%= active ? T('alert_active') : T('alert_paused') %></span></li>
     <% }) %>
   </ul>
   <% } %>

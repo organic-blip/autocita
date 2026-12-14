@@ -1,74 +1,99 @@
 // Availability alerts.
-// Source of truth: reports from real people who looked at the official website themselves
-// (the AutoCita extension, one click, no personal data). AutoCita never queries the
-// government website on its own. Simulated (demo) data never reaches these tables.
+//
+// Every observation goes through ingest(). Each one records where it came from, when it was
+// observed and when it expires. Only trusted sources can trigger customer alerts:
+//   partner:   verified professionals (lawyers, gestorías) reporting what they saw
+//   official:  reserved for a future authorised data feed (none exists today)
+//   community: ordinary users' reports. Stored as unverified signals; they never alert anyone
+//              and never set a status.
+// AutoCita never queries the government website itself, and demo data never reaches here.
 const { deliver } = require('./notify');
 const { t } = require('./i18n');
+const sec = require('./security');
 const C = require('./catalog');
 
+const SOURCES = { partner: { trusted: true }, official: { trusted: true }, community: { trusted: false } };
+const TTL = { available: 10 * 60000, unavailable: 30 * 60000 }; // how long an observation stays current
+const MAX_AGE = 15 * 60000; // observations older than this are refused
 const REPEAT_MS = 20 * 60000; // at most one alert per 20 minutes for the same alert
-const FRESH_MS = 30 * 60000; // "slots reported" is shown as current for 30 minutes
-const WEEK_MS = 7 * 86400000;
 const MAX_ACTIVE = 10;
 
+const PILOT = { province: process.env.PILOT_PROVINCE || 'madrid', procedure: process.env.PILOT_PROCEDURE || 'fingerprints' };
+const covered = (a) => a.province === PILOT.province && a.procedure === PILOT.procedure;
+
 const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim();
-// An alert without an office matches any office; a report without an office matches any alert.
+// An alert without an office matches any office. An alert with an office needs a report for that office.
 const officeMatches = (alertOffice, reportOffice) => {
   const a = norm(alertOffice); const r = norm(reportOffice);
-  return !a || !r || r.includes(a) || a.includes(r);
+  return !a || (!!r && (r.includes(a) || a.includes(r)));
 };
+const clock = (ms, province) => new Intl.DateTimeFormat('en-GB', { timeZone: C.findProvince(province)?.tz || 'Europe/Madrid', hour: '2-digit', minute: '2-digit' }).format(new Date(ms));
 
-async function report(db, { province, procedure, office = null, state, reporterId, baseUrl, now = Date.now() }) {
-  await db.prepare('INSERT INTO sightings (province, procedure, office, state, source, reporter_id, created_at) VALUES (?,?,?,?,?,?,?)')
-    .run(province, procedure, office, state, 'extension', reporterId, now);
-  if (state !== 'available') return { notified: 0 };
+async function ingest(db, obs, { baseUrl, now = Date.now() } = {}) {
+  const source = SOURCES[obs.source];
+  if (!source) throw new Error('unknown source');
+  const state = obs.state === 'available' ? 'available' : 'unavailable';
+  const observedAt = Number(obs.observedAt) || now;
+  if (observedAt < now - MAX_AGE || observedAt > now + 60000) return { ok: false, error: 'stale_observation' };
+  const expiresAt = observedAt + TTL[state];
+  const r = await db.prepare(`INSERT INTO sightings (province, procedure, office, state, source, reporter_id, partner_id, verified, observed_at, expires_at, created_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(obs.province, obs.procedure, obs.office || null, state, obs.source,
+    obs.reporterId ?? null, obs.partnerId ?? null, source.trusted ? 1 : 0, observedAt, expiresAt, now);
+  if (state !== 'available' || !source.trusted || !covered(obs)) return { ok: true, notified: 0 };
+  return { ok: true, notified: await alertMatching(db, { ...obs, id: r.lastInsertRowid, observedAt, expiresAt }, baseUrl, now) };
+}
 
+async function alertMatching(db, s, baseUrl, now) {
   const candidates = await db.prepare(`SELECT a.id AS alert_id, a.office AS alert_office, u.*
     FROM alerts a JOIN users u ON u.id = a.user_id
     WHERE a.province = ? AND a.procedure = ? AND a.status = 'active' AND a.user_id != ?
-      AND (a.last_notified_at IS NULL OR a.last_notified_at < ?)`).all(province, procedure, reporterId ?? -1, now - REPEAT_MS);
-
+      AND (a.last_notified_at IS NULL OR a.last_notified_at < ?)`).all(s.province, s.procedure, s.reporterId ?? -1, now - REPEAT_MS);
   let notified = 0;
   for (const c of candidates) {
-    if (!officeMatches(c.alert_office, office)) continue;
-    // Claim the alert first so parallel reports never send it twice.
+    if (!officeMatches(c.alert_office, s.office)) continue;
+    // Claim first so parallel reports never alert the same person twice.
     const claim = await db.prepare('UPDATE alerts SET last_notified_at = ? WHERE id = ? AND (last_notified_at IS NULL OR last_notified_at < ?)')
       .run(now, c.alert_id, now - REPEAT_MS);
     if (!claim.changes) continue;
     const lang = c.language;
+    const feedback = sec.token(16);
     const vars = {
-      province: C.findProvince(province)?.name || province,
-      procedure: (C.findProcedure(procedure) || {})[lang] || procedure,
-      office: office || t(lang, 'any_office'),
-      url: `${baseUrl}/alerts`,
+      province: C.findProvince(s.province)?.name || s.province,
+      procedure: (C.findProcedure(s.procedure) || {})[lang] || s.procedure,
+      office: s.office || t(lang, 'any_office'),
+      seen: clock(s.observedAt, s.province), expires: clock(s.expiresAt, s.province),
+      feedback: `${baseUrl}/f/${feedback}`,
     };
     await deliver(db, c, {
-      type: 'slot_reported', alertId: c.alert_id, url: C.OFFICIAL_URL,
+      type: 'slot_reported', alertId: c.alert_id, sightingId: s.id, feedbackToken: feedback, url: C.OFFICIAL_URL,
       subject: t(lang, 'n_slot_reported_s', vars), body: t(lang, 'n_slot_reported_b', vars),
       button: { text: t(lang, 'open_official'), url: C.OFFICIAL_URL },
     });
     notified++;
   }
-  return { notified };
+  return notified;
 }
 
-// Monitoring status for one alert, from real reports only.
+// Status for one alert from current, verified observations only.
+// available / unavailable: a verified observation that has not expired. unknown: nothing current.
 async function status(db, alert, now = Date.now()) {
-  const rows = await db.prepare('SELECT office, state, created_at, reporter_id FROM sightings WHERE province = ? AND procedure = ? AND created_at > ? ORDER BY created_at DESC LIMIT 200')
-    .all(alert.province, alert.procedure, now - WEEK_MS);
-  const mine = rows.filter((r) => officeMatches(alert.office, r.office));
-  const last = mine[0] || null;
-  const lastAvailable = mine.find((r) => r.state === 'available') || null;
-  const reporters = new Set(mine.map((r) => r.reporter_id)).size;
-  let availability = 'unknown';
-  if (lastAvailable && now - lastAvailable.created_at < FRESH_MS) availability = 'reported';
-  else if (last) availability = 'none';
-  return { lastCheck: last?.created_at || null, lastAvailable: lastAvailable?.created_at || null, availability, reporters };
+  if (!covered(alert)) return { state: 'not_covered', pilot: PILOT };
+  const rows = await db.prepare(`SELECT office, state, observed_at, expires_at FROM sightings
+    WHERE province = ? AND procedure = ? AND verified = 1 AND observed_at > ? ORDER BY observed_at DESC LIMIT 300`)
+    .all(alert.province, alert.procedure, now - 7 * 86400000);
+  const mine = rows.filter((r) => !alert.office || !r.office || officeMatches(alert.office, r.office));
+  const current = mine.find((r) => r.expires_at > now);
+  const day = mine.filter((r) => r.observed_at > now - 86400000);
+  return {
+    tz: C.findProvince(alert.province)?.tz, state: current ? current.state : 'unknown',
+    observedAt: current?.observed_at || null, expiresAt: current?.expires_at || null, office: current?.office || null,
+    lastObservation: mine[0]?.observed_at || null, reports24h: day.length,
+  };
 }
 
 async function cleanup(db, now = Date.now()) {
-  await db.prepare('DELETE FROM sightings WHERE created_at < ?').run(now - 30 * 86400000);
+  await db.prepare('DELETE FROM sightings WHERE created_at < ?').run(now - 90 * 86400000);
   await db.prepare('DELETE FROM telegram_links WHERE expires_at < ?').run(now);
 }
 
-module.exports = { report, status, cleanup, officeMatches, MAX_ACTIVE, FRESH_MS };
+module.exports = { ingest, status, cleanup, officeMatches, covered, PILOT, TTL, SOURCES, MAX_ACTIVE };

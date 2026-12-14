@@ -37,6 +37,7 @@
     btn.disabled = true; btn.textContent = 'AutoCita: filling…';
     const res = await chrome.runtime.sendMessage({ type: 'getProfile' }).catch(() => ({ ok: false, error: 'network' }));
     btn.disabled = false; btn.textContent = 'AutoCita: fill my details';
+    if (res?.ok && res.partner) return show('Partner codes do not fill personal details.', false);
     if (!res?.ok) return show(ERRORS[res?.error] || 'Something went wrong. Try again.', false);
     const { filled, elements } = window.AutoCitaFill(document, res.profile);
     if (!filled.length) return show('Nothing to fill on this page. You can copy values from the AutoCita icon instead.', false);
@@ -59,7 +60,7 @@
     const ctx = await chrome.runtime.sendMessage({ type: 'getContext' }).catch(() => ({ ok: false, error: 'network' }));
     shareBtn.disabled = false;
     if (!ctx?.ok) return show(ERRORS[ctx?.error] || 'Something went wrong. Try again.', false);
-    const { provinces, procedures, suggestion } = ctx.context;
+    const { provinces, procedures, suggestion, partner } = ctx.context;
     const seen = window.AutoCitaDetect(document);
     const province = el('select', { id: 'autocita-province' }, provinces.map((p) => el('option', { value: p.id, textContent: p.name })));
     const procedure = el('select', { id: 'autocita-procedure' }, procedures.map((p) => el('option', { value: p.id, textContent: p.name })));
@@ -71,19 +72,28 @@
     if (seen.suggested === 'none') no.classList.add('suggested');
     panel = el('div', { id: 'autocita-panel', role: 'dialog', ariaLabel: 'Share availability' }, [
       el('strong', { textContent: 'What does this page show you right now?' }),
-      el('p', { textContent: 'AutoCita alerts people waiting for this appointment. Only the province, procedure and office are shared. Never your details.' }),
+      el('p', { textContent: partner
+        ? 'Verified partner report. Give the exact office. The time this page loaded is sent as the observation time.'
+        : 'Thank you for helping. Only the province, procedure and office are shared, never your details. Reports from customers are kept as unverified and do not send alerts.' }),
       el('label', { textContent: 'Province' }, [province]), el('label', { textContent: 'Procedure' }, [procedure]), el('label', { textContent: 'Office (optional)' }, [office]),
       el('div', { className: 'actions' }, [yes, no]),
     ]);
     document.body.appendChild(panel);
     const send = async (state) => {
+      if (partner && office.value.trim().length < 3) return show('Enter the exact office name shown on the official page.', false);
       yes.disabled = no.disabled = true;
-      const r = await chrome.runtime.sendMessage({ type: 'share', report: { province: province.value, procedure: procedure.value, office: office.value.trim(), state } })
+      // The page shows availability as of when it loaded: that is the observation time.
+      const observedAt = Math.round(performance.timeOrigin);
+      const r = await chrome.runtime.sendMessage({ type: 'share', report: { province: province.value, procedure: procedure.value, office: office.value.trim(), state, observedAt } })
         .catch(() => ({ ok: false, error: 'network' }));
       yes.disabled = no.disabled = false;
-      if (!r?.ok) return show(r?.error === 'too_many_requests' ? 'You have shared a lot this hour. Thank you! Try again later.' : (ERRORS[r?.error] || 'Could not share. Try again.'), false);
+      if (!r?.ok) {
+        const msg = { too_many_requests: 'Too many reports this hour. Try again later.', stale_observation: 'This page is too old. Reload it, check again, then report.' }[r?.error];
+        return show(msg || ERRORS[r?.error] || 'Could not share. Try again.', false);
+      }
       panel.remove(); panel = null;
-      show(state === 'available' ? `Thank you! ${r.notified} ${r.notified === 1 ? 'person was' : 'people were'} alerted. Book yours now.` : 'Thank you! This helps others know when to look.', true);
+      if (r.verified) show(state === 'available' ? `Verified report sent. ${r.notified} ${r.notified === 1 ? 'customer was' : 'customers were'} alerted.` : 'Verified report sent: no appointments.', true);
+      else show('Thank you. Saved as an unverified report.', true);
     };
     yes.addEventListener('click', () => send('available'));
     no.addEventListener('click', () => send('none'));

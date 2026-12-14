@@ -61,3 +61,12 @@ tests/                node:test suites
 ## Licences
 
 The Inter font is under the SIL Open Font License (`public/fonts/Inter-LICENSE.txt`). The icons come from lucide (ISC).
+
+## Availability pilot (verified partner reports)
+
+- Scope: one province and procedure, set with `PILOT_PROVINCE` / `PILOT_PROCEDURE` (default `madrid` / `fingerprints`). Alerts elsewhere show "Not covered yet".
+- Only verified partners (lawyers, gestorías) can trigger alerts. Customer reports are stored as unverified and never alert anyone. AutoCita never queries the government website.
+- Every report needs province, procedure, exact office, state and observation time. It is refused if older than 15 minutes. "Available" stays current for 10 minutes, "unavailable" for 30, then the status shows "unknown".
+- Add a partner (after checking their bar or gestor registration): `npm run partner -- add "Name" lawyer "ICAM 12345" "How it was verified"`. The partner pastes the printed `pt_` code into the extension.
+- Evidence report: `npm run pilot:report -- 14` (coverage, freshness, notification latency, delivery, customer outcomes, verdict against targets).
+- Future authorised data feeds plug into `alerts.ingest()` with `source: 'official'`.

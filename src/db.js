@@ -131,6 +131,21 @@ CREATE TABLE IF NOT EXISTS telegram_links (
   user_id INTEGER NOT NULL,
   expires_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS partners (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  registration TEXT NOT NULL,
+  verification_note TEXT NOT NULL,
+  verified_at TEXT NOT NULL DEFAULT (datetime('now')),
+  token_hash TEXT NOT NULL UNIQUE,
+  status TEXT NOT NULL DEFAULT 'active'
+);
+CREATE TABLE IF NOT EXISTS alert_feedback (
+  notification_id INTEGER PRIMARY KEY,
+  outcome TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS meta (
   key TEXT PRIMARY KEY,
   value TEXT
@@ -181,6 +196,13 @@ const COLUMNS = [
   ['extension_tokens', 'expires_at', 'INTEGER'],
   ['notifications', 'alert_id', 'INTEGER'],
   ['users', 'notify_push', 'INTEGER NOT NULL DEFAULT 0'],
+  ['sightings', 'observed_at', 'INTEGER'],
+  ['sightings', 'expires_at', 'INTEGER'],
+  ['sightings', 'partner_id', 'INTEGER'],
+  ['sightings', 'verified', 'INTEGER NOT NULL DEFAULT 0'],
+  ['notifications', 'sighting_id', 'INTEGER'],
+  ['notifications', 'sent_ms', 'INTEGER'],
+  ['notifications', 'feedback_token', 'TEXT'],
 ];
 
 async function migrate(client) {

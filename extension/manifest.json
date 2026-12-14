@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "AutoCita Booking Helper",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Fills your AutoCita details into the official Cita Previa form when you click, and lets you share what the page shows so others get alerted. Nothing is submitted for you.",
   "permissions": [
     "storage"

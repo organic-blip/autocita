@@ -248,3 +248,4 @@ form:has(input[value="fingerprints"]:checked) .prereq, form:has(input[value="tie
 
 .alert-item { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: var(--s4); }
 .alert-item .kv { margin-top: var(--s3); }
+.badge.wrap, .kv .badge, .list-row .badge { white-space: normal; text-align: left; }

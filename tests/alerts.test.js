@@ -17,6 +17,15 @@ async function extCode(c) {
 const share = (app, code, body) => fetch(`${app.base}/api/ext/sighting`, {
   method: 'POST', headers: { authorization: `Bearer ${code}`, 'content-type': 'application/json' }, body: JSON.stringify(body),
 });
+const sec = require('../src/security');
+async function partner(app, name = 'Despacho Test') {
+  const code = 'pt_' + sec.token(24);
+  await app.db.prepare("INSERT INTO partners (name, kind, registration, verification_note, token_hash) VALUES (?, 'lawyer', 'ICAM 1', 'test', ?)").run(name, sec.sha256(code));
+  return code;
+}
+const preport = (app, code, body) => fetch(`${app.base}/api/partner/report`, {
+  method: 'POST', headers: { authorization: `Bearer ${code}`, 'content-type': 'application/json' }, body: JSON.stringify({ observedAt: Date.now(), ...body }),
+});
 const alertNotes = (app, email) => app.db.prepare("SELECT n.* FROM notifications n JOIN users u ON u.id = n.user_id WHERE u.email = ? AND n.alert_id IS NOT NULL").all(email);
 
 test('alerts: created without a profile, validated, paused, resumed, owner-only', async () => {
@@ -35,7 +44,7 @@ test('alerts: created without a profile, validated, paused, resumed, owner-only'
     assert.equal((await app.db.prepare('SELECT status FROM alerts').get()).status, 'paused');
     r = await a.get('/alerts');
     assert.match(r.text, /Paused: no alerts will be sent/);
-    assert.match(r.text, /No reports yet/);
+    assert.match(r.text, /Unknown: no current verified report/);
     const b = await user(app, 'b@example.test');
     assert.equal((await b.post(`/alerts/${id}/resume`, { _csrf: b.csrfToken })).status, 404, 'other users cannot touch it');
     await a.post(`/alerts/${id}/resume`, { _csrf: a.csrfToken });
@@ -43,52 +52,107 @@ test('alerts: created without a profile, validated, paused, resumed, owner-only'
   } finally { app.close(); }
 });
 
-test('reports: only real shared reports trigger alerts, once, to matching active alerts', async () => {
+test('community reports are stored as unverified and never alert or set a status', async () => {
+  const app = await startApp();
+  try {
+    const a = await user(app, 'a@example.test');
+    const reporter = await user(app, 'r@example.test');
+    await a.post('/alerts', { _csrf: a.csrfToken, province: 'madrid', procedure: 'fingerprints' });
+    const code = await extCode(reporter);
+    let r = await share(app, code, { province: 'madrid', procedure: 'fingerprints', state: 'maybe' });
+    assert.equal(r.status, 400);
+    r = await share(app, code, { province: 'madrid', procedure: 'fingerprints', state: 'available' });
+    assert.deepEqual(await r.json(), { ok: true, notified: 0, verified: false });
+    assert.equal((await alertNotes(app, 'a@example.test')).length, 0);
+    assert.equal((await app.db.prepare('SELECT verified FROM sightings').get()).verified, 0);
+    const page = await a.get('/alerts');
+    assert.match(page.text, /Unknown: no current verified report/);
+    for (let i = 0; i < 11; i++) await share(app, code, { province: 'sevilla', procedure: 'fingerprints', state: 'none' });
+    assert.equal((await share(app, code, { province: 'sevilla', procedure: 'fingerprints', state: 'none' })).status, 429);
+  } finally { app.close(); }
+});
+
+test('partner reports: verified, timestamped, exact office, expiring, alert once', async () => {
   const app = await startApp();
   try {
     const a = await user(app, 'a@example.test');
     const p = await user(app, 'p@example.test');
     const o = await user(app, 'o@example.test');
-    const reporter = await user(app, 'r@example.test');
+    const x = await user(app, 'x@example.test');
     await a.post('/alerts', { _csrf: a.csrfToken, province: 'madrid', procedure: 'fingerprints' });
     await p.post('/alerts', { _csrf: p.csrfToken, province: 'madrid', procedure: 'fingerprints' });
     await p.post(`/alerts/${(await app.db.prepare("SELECT a.id FROM alerts a JOIN users u ON u.id=a.user_id WHERE u.email='p@example.test'").get()).id}/pause`, { _csrf: p.csrfToken });
     await o.post('/alerts', { _csrf: o.csrfToken, province: 'madrid', procedure: 'fingerprints', office: 'Aluche' });
-    await reporter.post('/alerts', { _csrf: reporter.csrfToken, province: 'madrid', procedure: 'fingerprints' });
-    const code = await extCode(reporter);
+    await x.post('/alerts', { _csrf: x.csrfToken, province: 'sevilla', procedure: 'fingerprints' });
+    const code = await partner(app);
 
-    let r = await fetch(`${app.base}/api/ext/sighting`, { method: 'POST' });
-    assert.equal(r.status, 401);
-    r = await share(app, code, { province: 'madrid', procedure: 'fingerprints', state: 'maybe' });
-    assert.equal(r.status, 400);
+    assert.equal((await fetch(`${app.base}/api/partner/report`, { method: 'POST' })).status, 401);
+    assert.equal((await preport(app, 'pt_' + 'a'.repeat(48), { province: 'madrid', procedure: 'fingerprints', office: 'Aluche', state: 'available' })).status, 401);
+    let r = await preport(app, code, { province: 'madrid', procedure: 'fingerprints', state: 'available' });
+    assert.equal(r.status, 400, 'exact office required');
+    r = await preport(app, code, { province: 'madrid', procedure: 'fingerprints', office: 'Aluche', state: 'available', observedAt: Date.now() - 20 * 60000 });
+    assert.equal(r.status, 422, 'old observations refused');
 
-    r = await share(app, code, { province: 'madrid', procedure: 'fingerprints', state: 'none' });
-    assert.deepEqual(await r.json(), { ok: true, notified: 0 });
     let page = await a.get('/alerts');
-    assert.match(page.text, /No appointments at last report/);
+    assert.match(page.text, /Unknown: no current verified report/);
+    r = await preport(app, code, { province: 'madrid', procedure: 'fingerprints', office: 'Comisaría Aluche', state: 'unavailable' });
+    assert.equal((await r.json()).notified, 0);
+    page = await a.get('/alerts');
+    assert.match(page.text, /Unavailable: verified report at/);
 
-    r = await share(app, code, { province: 'madrid', procedure: 'fingerprints', office: 'Oficina de Extranjería Madrid centro', state: 'available' });
-    assert.equal((await r.json()).notified, 1, 'only the matching active alert');
+    r = await preport(app, code, { province: 'madrid', procedure: 'fingerprints', office: 'Comisaría Aluche', state: 'available', observedAt: new Date().toISOString() });
+    assert.deepEqual(await r.json(), { ok: true, notified: 2, verified: true, covered: true });
     const notes = await alertNotes(app, 'a@example.test');
     assert.equal(notes.length, 1);
-    assert.match(notes[0].subject, /Appointments reported: Madrid/);
-    assert.equal((await alertNotes(app, 'p@example.test')).length, 0, 'paused alert gets nothing');
-    assert.equal((await alertNotes(app, 'o@example.test')).length, 0, 'different office gets nothing');
-    assert.equal((await alertNotes(app, 'r@example.test')).length, 0, 'reporter is not alerted about own report');
-
-    r = await share(app, code, { province: 'madrid', procedure: 'fingerprints', state: 'available' });
-    assert.equal((await r.json()).notified, 1, 'office alert now matches a report without office');
-    assert.equal((await alertNotes(app, 'a@example.test')).length, 1, 'no repeat within 20 minutes');
+    assert.match(notes[0].body, /verified partner saw free appointments at Comisaría Aluche at \d\d:\d\d/);
+    assert.match(notes[0].body, /expires at \d\d:\d\d/);
+    assert.ok(notes[0].sighting_id && notes[0].feedback_token, 'linked to the observation, with feedback link');
+    assert.equal((await alertNotes(app, 'o@example.test')).length, 1, 'office alert matched exact office');
+    assert.equal((await alertNotes(app, 'p@example.test')).length, 0, 'paused');
+    assert.equal((await alertNotes(app, 'x@example.test')).length, 0, 'other province');
+    page = await x.get('/alerts');
+    assert.match(page.text, /Not covered yet. The pilot covers Madrid/);
 
     page = await a.get('/alerts');
-    assert.match(page.text, /Appointments reported/);
-    assert.match(page.text, /Notification history/);
-    page = await a.get('/overview');
-    assert.match(page.text, /Appointments reported/);
+    assert.match(page.text, /Available: verified report at \d\d:\d\d, valid until \d\d:\d\d/);
+    await preport(app, code, { province: 'madrid', procedure: 'fingerprints', office: 'Comisaría Aluche', state: 'available' });
+    assert.equal((await alertNotes(app, 'a@example.test')).length, 1, 'no repeat within 20 minutes');
 
-    for (let i = 0; i < 9; i++) await share(app, code, { province: 'sevilla', procedure: 'fingerprints', state: 'none' });
-    r = await share(app, code, { province: 'sevilla', procedure: 'fingerprints', state: 'none' });
-    assert.equal(r.status, 429, 'reports are rate limited per person');
+    // Expiry: an available report stops counting after 10 minutes.
+    await app.db.prepare('UPDATE sightings SET observed_at = observed_at - 660000, expires_at = expires_at - 660000').run();
+    page = await a.get('/alerts');
+    assert.match(page.text, /Unknown: no current verified report|Unavailable: verified report/);
+    assert.doesNotMatch(page.text, /Available: verified report/);
+
+    // Feedback from the customer, once.
+    const token = notes[0].feedback_token;
+    assert.match((await a.get(`/f/${token}`)).text, /Did you get an appointment/);
+    await fetch(`${app.base}/api/feedback/${token}`, { method: 'POST', body: new URLSearchParams({ outcome: 'booked' }), redirect: 'manual' });
+    await fetch(`${app.base}/api/feedback/${token}`, { method: 'POST', body: new URLSearchParams({ outcome: 'gone' }), redirect: 'manual' });
+    assert.equal((await app.db.prepare('SELECT outcome FROM alert_feedback').get()).outcome, 'booked');
+    assert.equal((await fetch(`${app.base}/f/nope`)).status, 404);
+
+    await app.db.prepare("UPDATE partners SET status = 'suspended'").run();
+    assert.equal((await preport(app, code, { province: 'madrid', procedure: 'fingerprints', office: 'Aluche', state: 'available' })).status, 401, 'suspended partners cannot report');
+  } finally { app.close(); }
+});
+
+test('pilot metrics: coverage, latency, delivery, outcomes and an honest verdict', async () => {
+  const app = await startApp();
+  try {
+    const { pilotMetrics } = require('../src/pilot-metrics');
+    let m = await pilotMetrics(app.db);
+    assert.equal(m.verdict, 'insufficient_data');
+    assert.equal(m.coverage.knownPct, 0);
+    const a = await user(app, 'a@example.test');
+    await a.post('/alerts', { _csrf: a.csrfToken, province: 'madrid', procedure: 'fingerprints' });
+    const code = await partner(app);
+    await preport(app, code, { province: 'madrid', procedure: 'fingerprints', office: 'Aluche', state: 'available' });
+    m = await pilotMetrics(app.db);
+    assert.equal(m.observations.verified, 1);
+    assert.equal(m.notifications.alerts, 1);
+    assert.equal(m.partners[0].reports, 1);
+    assert.equal(m.verdict, 'insufficient_data', 'one alert is never evidence of viability');
   } finally { app.close(); }
 });
 
@@ -137,10 +201,9 @@ test('telegram: one-time link connects the chat; alerts are sent with a button',
     assert.equal((await app.db.prepare('SELECT COUNT(*) c FROM telegram_links').get()).c, 0, 'link used once');
 
     await a.post('/alerts', { _csrf: a.csrfToken, province: 'madrid', procedure: 'fingerprints' });
-    const rep = await user(app, 'r@example.test');
-    await share(app, await extCode(rep), { province: 'madrid', procedure: 'fingerprints', state: 'available' });
+    await preport(app, await partner(app), { province: 'madrid', procedure: 'fingerprints', office: 'Aluche', state: 'available' });
     const msg = sent.filter((s) => s.method === 'sendMessage' && s.body.chat_id === '555').pop();
-    assert.match(msg.body.text, /Appointments reported/);
+    assert.match(msg.body.text, /Appointments available/);
     assert.equal(msg.body.reply_markup.inline_keyboard[0][0].url, 'https://icp.administracionelectronica.gob.es/icpplus/index.html');
     const delivered = await alertNotes(app, 'a@example.test');
     assert.deepEqual(delivered.map((n) => n.channel).sort(), ['inapp', 'telegram']);

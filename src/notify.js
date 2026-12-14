@@ -48,13 +48,14 @@ async function sendPush(db, userId, payload) {
   return ok;
 }
 
-const record = (db, userId, channel, type, subject, body, delivery, alertId = null) =>
-  db.prepare('INSERT INTO notifications (user_id, channel, type, subject, body, delivery, read, alert_id) VALUES (?,?,?,?,?,?,?,?)')
-    .run(userId, channel, type, subject, body, delivery, channel === 'inapp' ? 0 : 1, alertId);
+const record = (db, userId, channel, type, subject, body, delivery, extra = {}) =>
+  db.prepare('INSERT INTO notifications (user_id, channel, type, subject, body, delivery, read, alert_id, sighting_id, feedback_token, sent_ms) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
+    .run(userId, channel, type, subject, body, delivery, channel === 'inapp' ? 0 : 1, extra.alertId ?? null, extra.sightingId ?? null, extra.feedbackToken ?? null, Date.now());
 
 // Sends one message on every channel the user has on. Returns the channels that worked.
-async function deliver(db, user, { type, subject, body, alertId = null, url = null, button = null, external = true }) {
-  await record(db, user.id, 'inapp', type, subject, body, 'sent', alertId);
+async function deliver(db, user, { type, subject, body, alertId = null, sightingId = null, feedbackToken = null, url = null, button = null, external = true }) {
+  const extra = { alertId, sightingId };
+  await record(db, user.id, 'inapp', type, subject, body, 'sent', { ...extra, feedbackToken });
   const sent = ['inapp'];
   if (!external) return sent;
   const jobs = [];
@@ -70,7 +71,7 @@ async function deliver(db, user, { type, subject, body, alertId = null, url = nu
   const results = await Promise.allSettled(jobs.map(([, fn]) => fn()));
   for (const [i, r] of results.entries()) {
     const ch = jobs[i][0];
-    await record(db, user.id, ch, type, subject, body, r.status === 'fulfilled' ? 'sent' : 'failed', alertId);
+    await record(db, user.id, ch, type, subject, body, r.status === 'fulfilled' ? 'sent' : 'failed', extra);
     if (r.status === 'fulfilled') sent.push(ch);
   }
   return sent;

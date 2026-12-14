@@ -573,9 +573,59 @@ function createApp({ db, engine }) {
     const state = ['available', 'none'].includes(b.state) ? b.state : null;
     if (!C.findProvince(province) || !C.findProcedure(procedure) || !state) return res.status(400).json({ error: 'invalid_report' });
     if (await sec.rateLimited(db, `sighting:${row.user_id}`, 12, 3600000)) return res.status(429).json({ error: 'too_many_requests' });
-    const out = await alerts.report(db, { province, procedure, office: str(b.office, 80) || null, state, reporterId: row.user_id, baseUrl: baseUrl(req) });
+    // Ordinary users' reports are kept as unverified signals: they never alert anyone.
+    await alerts.ingest(db, { source: 'community', province, procedure, office: str(b.office, 80) || null, state: state === 'available' ? 'available' : 'unavailable', reporterId: row.user_id }, { baseUrl: baseUrl(req) });
     await log(row.user_id, null, state === 'available' ? 'shared_available' : 'shared_none', `${province}|${procedure}`);
-    res.json({ ok: true, notified: out.notified });
+    res.json({ ok: true, notified: 0, verified: false });
+  });
+
+  // ---------- Verified partner reports (lawyers, gestorías) ----------
+  async function partnerToken(req, res) {
+    res.set('Cache-Control', 'no-store');
+    const m = /^Bearer (pt_[a-f0-9]{48})$/.exec(req.headers.authorization || '');
+    if (!m) { res.status(401).json({ error: 'missing_code' }); return null; }
+    const hash = sec.sha256(m[1]);
+    if (await sec.rateLimited(db, `partner:${hash}`, 60, 3600000)) { res.status(429).json({ error: 'too_many_requests' }); return null; }
+    const p = await db.prepare("SELECT * FROM partners WHERE token_hash = ? AND status = 'active'").get(hash);
+    if (!p) { res.status(401).json({ error: 'invalid_code' }); return null; }
+    return p;
+  }
+  app.get('/api/partner/context', async (req, res) => {
+    const p = await partnerToken(req, res);
+    if (!p) return;
+    res.json({
+      partner: { name: p.name }, pilot: alerts.PILOT, suggestion: { ...alerts.PILOT, office: null },
+      provinces: C.PROVINCES.map((x) => ({ id: x.id, name: x.name })), procedures: C.PROCEDURES.map((x) => ({ id: x.id, name: x.en })),
+    });
+  });
+  app.post('/api/partner/report', async (req, res) => {
+    const p = await partnerToken(req, res);
+    if (!p) return;
+    const b = req.body || {};
+    const province = str(b.province, 40); const procedure = str(b.procedure, 40); const office = str(b.office, 80);
+    const state = { available: 'available', unavailable: 'unavailable', none: 'unavailable' }[b.state];
+    const observedAt = typeof b.observedAt === 'number' ? b.observedAt : Date.parse(str(b.observedAt, 40));
+    if (!C.findProvince(province) || !C.findProcedure(procedure) || office.length < 3 || !state || !Number.isFinite(observedAt)) {
+      return res.status(400).json({ error: 'invalid_report', needs: 'province, procedure, exact office, state, observedAt' });
+    }
+    const out = await alerts.ingest(db, { source: 'partner', partnerId: p.id, province, procedure, office, state, observedAt }, { baseUrl: baseUrl(req) });
+    if (!out.ok) return res.status(422).json({ error: out.error });
+    res.json({ ok: true, notified: out.notified, verified: true, covered: alerts.covered({ province, procedure }) });
+  });
+
+  // ---------- Alert feedback: did the customer get the appointment? ----------
+  const FEEDBACK = ['booked', 'gone', 'not_tried'];
+  const feedbackNote = (token) => db.prepare("SELECT n.id, n.created_at, f.outcome FROM notifications n LEFT JOIN alert_feedback f ON f.notification_id = n.id WHERE n.feedback_token = ? AND n.channel = 'inapp'").get(String(token).slice(0, 40));
+  app.get('/f/:token', async (req, res) => {
+    const n = await feedbackNote(req.params.token);
+    if (!n) return notFound(res);
+    res.render('feedback', { token: req.params.token, outcome: n.outcome || null, FEEDBACK });
+  });
+  app.post('/api/feedback/:token', async (req, res) => {
+    const n = await feedbackNote(req.params.token);
+    if (!n) return notFound(res);
+    if (FEEDBACK.includes(req.body?.outcome)) await db.prepare('INSERT OR IGNORE INTO alert_feedback (notification_id, outcome, created_at) VALUES (?,?,?)').run(n.id, req.body.outcome, Date.now());
+    res.redirect(`/f/${encodeURIComponent(req.params.token)}`);
   });
   app.post('/api/ext/disconnect', async (req, res) => {
     const row = await extToken(req, res);
