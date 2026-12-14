@@ -1,6 +1,16 @@
-#autocita-fill-btn{position:fixed;right:16px;bottom:16px;z-index:2147483647;background:#2563EB;color:#fff;border:0;border-radius:8px;padding:10px 14px;font:600 14px Inter,system-ui,sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.2);cursor:pointer}
-#autocita-fill-btn:disabled{opacity:.6;cursor:wait}
+#autocita-bar{position:fixed;right:16px;bottom:16px;z-index:2147483647;display:flex;gap:8px}
+#autocita-fill-btn,#autocita-share-btn{background:#2563EB;color:#fff;border:0;border-radius:8px;padding:10px 14px;font:600 14px Inter,system-ui,sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.2);cursor:pointer}
+#autocita-fill-btn:disabled,#autocita-share-btn:disabled{opacity:.6;cursor:wait}
 #autocita-toast{position:fixed;right:16px;bottom:64px;z-index:2147483647;max-width:340px;padding:10px 12px;border-radius:8px;font:14px/1.4 system-ui,sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.15)}
 #autocita-toast.ok{background:#f0fdf4;color:#15803d;border:1px solid #bbf7d0}
 #autocita-toast.err{background:#fef2f2;color:#b91c1c;border:1px solid #fecaca}
 .autocita-filled{outline:3px solid #16A34A !important;outline-offset:1px;transition:outline-color .3s}
+#autocita-share-btn{background:#fff;color:#0F172A;border:1px solid #E2E8F0}
+#autocita-panel{position:fixed;right:16px;bottom:64px;z-index:2147483647;width:320px;box-sizing:border-box;background:#fff;color:#0F172A;border:1px solid #E2E8F0;border-radius:12px;padding:14px;font:14px/1.4 Inter,system-ui,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.18)}
+#autocita-panel p{margin:6px 0 10px;color:#475569;font-size:13px}
+#autocita-panel label{display:block;margin:6px 0;font-weight:600;font-size:13px}
+#autocita-panel select,#autocita-panel input{display:block;width:100%;box-sizing:border-box;margin-top:4px;padding:6px 8px;border:1px solid #CBD5E1;border-radius:6px;font:14px system-ui,sans-serif}
+#autocita-panel .actions{display:flex;gap:8px;margin-top:10px}
+#autocita-panel .actions button{flex:1;min-height:40px;border-radius:8px;border:1px solid #CBD5E1;background:#fff;font:600 13px system-ui,sans-serif;cursor:pointer}
+#autocita-panel .actions .yes{background:#16A34A;color:#fff;border-color:#16A34A}
+#autocita-panel .actions .suggested{outline:3px solid #2563EB;outline-offset:2px}

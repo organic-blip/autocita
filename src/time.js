@@ -27,8 +27,9 @@ function formatDate(date, lang) {
 }
 
 // "3 minutes ago" from an SQLite UTC timestamp ("YYYY-MM-DD HH:MM:SS")
-function relative(sqliteUtc, lang, now = Date.now()) {
-  const ms = Date.parse(sqliteUtc.replace(' ', 'T') + 'Z');
+// Accepts an SQLite UTC timestamp ("YYYY-MM-DD HH:MM:SS") or epoch milliseconds.
+function relative(when, lang, now = Date.now()) {
+  const ms = typeof when === 'number' ? when : Date.parse(when.replace(' ', 'T') + 'Z');
   const s = Math.round((ms - now) / 1000);
   const rtf = new Intl.RelativeTimeFormat(LOCALE[lang] || 'en-GB', { numeric: 'auto' });
   for (const [unit, size] of [['day', 86400], ['hour', 3600], ['minute', 60]]) {

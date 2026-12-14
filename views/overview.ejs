@@ -1,8 +1,8 @@
 <%- include('partials/head', { title: T('nav_overview') }) %>
-<% const order = ['profile', 'request', 'extension', 'booked']; const doneCount = order.filter(k => steps[k]).length; %>
+<% const order = ['alert', 'channel', 'profile', 'extension']; const doneCount = order.filter(k => steps[k]).length; %>
 <div class="page-head">
   <div><h1><%= profile ? T('hello_name', { name: profile.full_name.split(' ')[0] }) : T('welcome_title') %></h1><p><%= T('dashboard_sub') %></p></div>
-  <a class="btn" href="/requests/new"><%- icon('plus') %> <%= T('nav_new') %></a>
+  <a class="btn" href="/alerts#new"><%- icon('bell-ring') %> <%= T('new_alert') %></a>
 </div>
 
 <section class="card" aria-labelledby="next-h">
@@ -12,9 +12,9 @@
 </section>
 
 <div class="grid grid-3 mt">
-  <a class="card stat link-card" href="/profile">
-    <div class="label"><span class="<%= profile ? 'ok-icon' : 'warn-icon' %>"><%- icon('user-check') %></span><%= T('stat_profile') %></div>
-    <div class="value"><%= profile ? '100%' : '0%' %></div><div class="sub"><%= profile ? T('complete') : T('incomplete') %></div>
+  <a class="card stat link-card" href="/alerts">
+    <div class="label"><span class="<%= alertCount ? 'ok-icon' : 'warn-icon' %>"><%- icon('bell-ring') %></span><%= T('stat_alerts') %></div>
+    <div class="value"><%= alertCount %></div><div class="sub"><%= T('stat_alerts_sub') %></div>
   </a>
   <a class="card stat link-card" href="/settings#extension">
     <div class="label"><span class="<%= ext && ext.last_used_at ? 'ok-icon' : 'warn-icon' %>"><%- icon('puzzle') %></span><%= T('stat_extension') %></div>
@@ -25,6 +25,22 @@
     <div class="value"><%= confirmedCount %></div><div class="sub"><%= T('confirmed_label') %></div>
   </a>
 </div>
+
+<section class="card mt" aria-labelledby="al-h">
+  <div class="card-head"><h2 id="al-h"><%= T('your_alerts') %></h2><a class="small" href="/alerts"><%= T('see_all') %></a></div>
+  <% if (!alertRows.length) { %>
+    <div class="empty"><%- icon('bell-ring', 28) %><p><%= T('empty_alerts') %></p><a class="btn secondary" href="/alerts#new"><%= T('create_alert') %></a></div>
+  <% } else { %>
+  <ul class="list">
+    <% alertRows.slice(0, 5).forEach(a => { const active = a.status === 'active'; %>
+      <li class="list-row"><span><strong><%= view.procName(a.procedure, lang) %></strong> <span class="muted">· <%= view.provinceName(a.province) %><%= a.office ? ' · ' + a.office : '' %></span>
+          <br><span class="muted small"><%= T('last_report') %>: <%= a.st.lastCheck ? view.ago(a.st.lastCheck, lang) : T('no_reports') %></span></span>
+        <span class="row"><% if (a.st.availability === 'reported') { %><span class="badge green"><%= T('av_reported', { when: view.ago(a.st.lastAvailable, lang) }) %></span><% } %>
+          <span class="badge <%= active ? 'green' : 'amber' %>"><%= active ? T('alert_active') : T('alert_paused') %></span></span></li>
+    <% }) %>
+  </ul>
+  <% } %>
+</section>
 
 <div class="grid grid-2 mt">
   <section class="card" aria-labelledby="req-h">
@@ -63,7 +79,7 @@
   <p class="muted small"><%= T('steps_done', { n: doneCount, total: 4 }) %></p>
   <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="4" aria-valuenow="<%= doneCount %>" aria-label="<%= T('getting_started') %>"><span class="w-<%= Math.round(doneCount / 4 * 100) %>"></span></div>
   <ul class="checklist">
-    <% [['profile','onb_profile'],['request','onb_request'],['extension','onb_extension'],['booked','onb_book']].forEach(([k, key]) => { %>
+    <% [['alert','onb_alert'],['channel','onb_channel'],['profile','onb_profile_opt'],['extension','onb_extension']].forEach(([k, key]) => { %>
       <li><span class="<%= steps[k] ? 'done-icon' : 'todo-icon' %>"><%- icon(steps[k] ? 'circle-check' : 'circle') %></span><span><%= T(key) %><span class="sr-only"> (<%= steps[k] ? T('done') : T('not_done') %>)</span></span></li>
     <% }) %>
   </ul>
@@ -78,12 +94,8 @@
   </section>
   <section class="card" aria-labelledby="not-h">
     <div class="card-head"><h2 id="not-h"><%= T('nav_notifications') %></h2><a class="small" href="/notifications"><%= T('see_all') %></a></div>
-    <dl class="kv">
-      <dt><%= T('unread_label') %></dt><dd><%= unread %></dd>
-      <dt><%= T('in_app') %></dt><dd><span class="badge green"><%= T('on') %></span></dd>
-      <dt><%= T('telegram') %></dt><dd><span class="badge <%= telegram ? 'green' : '' %>"><%= telegram ? T('on') : T('off') %></span></dd>
-      <dt><%= T('email') %></dt><dd><span class="badge"><%= T('not_available_yet') %></span></dd>
-    </dl>
+    <p class="muted small"><%= T('unread_label') %>: <%= unread %></p>
+    <%- include('partials/channels', { channelOn, available: channelsAvailable }) %>
   </section>
 </div>
 <%- include('partials/foot') %>

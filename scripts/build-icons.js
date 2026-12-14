@@ -4,7 +4,8 @@ const path = require('node:path');
 const NAMES = ['layout-dashboard', 'calendar-plus', 'list', 'user-round', 'activity', 'bell', 'settings', 'log-out',
   'external-link', 'check', 'circle-check', 'circle', 'clock', 'map-pin', 'file-text', 'download', 'puzzle', 'user-check',
   'calendar', 'calendar-check', 'triangle-alert', 'info', 'x', 'menu', 'shield-check', 'arrow-right', 'arrow-left',
-  'flask-conical', 'copy', 'refresh-cw', 'trash-2', 'key-round', 'mail', 'globe', 'plus', 'circle-x', 'list-checks'];
+  'flask-conical', 'copy', 'refresh-cw', 'trash-2', 'key-round', 'mail', 'globe', 'plus', 'circle-x', 'list-checks',
+  'bell-ring', 'radar', 'send', 'pause', 'play', 'smartphone', 'calendar-x'];
 const dir = path.join(__dirname, '..', 'node_modules', 'lucide-static', 'icons');
 const out = {};
 for (const n of NAMES) {

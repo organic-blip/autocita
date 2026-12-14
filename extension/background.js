@@ -2,11 +2,12 @@
 const API_BASE = 'https://autocita-ecru.vercel.app';
 const CODE_RE = /^ac_[a-f0-9]{48}$/;
 
-async function call(path, method = 'GET') {
+async function call(path, method = 'GET', body) {
   const { code } = await chrome.storage.local.get('code');
   if (!code) return { ok: false, error: 'not_connected' };
   try {
-    const res = await fetch(`${API_BASE}${path}`, { method, headers: { Authorization: `Bearer ${code}` }, cache: 'no-store', credentials: 'omit' });
+    const headers = { Authorization: `Bearer ${code}`, ...(body ? { 'Content-Type': 'application/json' } : {}) };
+    const res = await fetch(`${API_BASE}${path}`, { method, headers, body: body ? JSON.stringify(body) : undefined, cache: 'no-store', credentials: 'omit' });
     const body = await res.json().catch(() => ({}));
     if (res.ok) return { ok: true, data: body };
     // A revoked or expired code cannot recover: forget it so the popup asks for a new one.
@@ -29,6 +30,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         const r = await call('/api/ext/profile');
         if (!r.ok && r.error !== 'no_profile' && r.error !== 'network') await chrome.storage.local.remove('code');
         return r.ok ? { ok: true, profile: r.data } : r;
+      }
+      case 'getContext': { const r = await call('/api/ext/context'); return r.ok ? { ok: true, context: r.data } : r; }
+      case 'share': {
+        const p = msg.report || {};
+        const report = { province: String(p.province || '').slice(0, 40), procedure: String(p.procedure || '').slice(0, 40), office: String(p.office || '').slice(0, 80), state: p.state === 'available' ? 'available' : 'none' };
+        const r = await call('/api/ext/sighting', 'POST', report);
+        return r.ok ? { ok: true, notified: r.data.notified || 0 } : r;
       }
       case 'disconnect': { await call('/api/ext/disconnect', 'POST'); await chrome.storage.local.remove('code'); return { ok: true }; }
       default: return { ok: false, error: 'unknown' };

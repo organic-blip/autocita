@@ -76,19 +76,18 @@ test('full assisted journey: profile, guided request, record booking, calendar, 
   } finally { app.close(); }
 });
 
-test('dashboard next action follows progress', async () => {
+test('dashboard next action follows progress: alert first, no ID needed', async () => {
   const app = await startApp(); const c = client(app.base);
   try {
     await c.post('/register', { email: 'n@example.test', password: 'correct-horse-1', terms: 'yes' });
     let r = await c.get('/overview');
-    assert.match(r.text, /Complete profile/);
+    assert.match(r.text, /Create an availability alert/);
     const csrf = await c.csrf();
-    await c.post('/profile', { _csrf: csrf, ...PROFILE });
+    r = await c.post('/alerts', { _csrf: csrf, province: 'madrid', procedure: 'fingerprints' });
+    assert.equal(r.status, 302, 'alert created without any applicant profile');
     r = await c.get('/overview');
-    assert.match(r.text, /Create a request/);
-    await createRequest(c, csrf);
-    r = await c.get('/overview');
-    assert.match(r.text, /Connect extension/);
+    assert.match(r.text, /Connect Telegram or another channel/);
+    assert.match(r.text, /Fingerprints|fingerprint/i);
   } finally { app.close(); }
 });
 

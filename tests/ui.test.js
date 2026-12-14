@@ -6,7 +6,7 @@ const { startApp, client, signUp, createRequest, day } = require('./helpers');
 
 const chrome = process.env.CHROME_PATH || ['/usr/bin/google-chrome', '/usr/bin/chromium'].find((p) => fs.existsSync(p));
 const AXE = fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
-const PAGES = ['/welcome', '/overview', '/profile', '/requests/new', '/requests', '/requests/1', '/activity', '/notifications', '/settings', '/demo', '/privacy'];
+const PAGES = ['/welcome', '/overview', '/alerts', '/profile', '/requests/new', '/requests', '/requests/1', '/activity', '/notifications', '/settings', '/demo', '/privacy'];
 
 test('UI: accessibility, mobile layout and both languages', { skip: !chrome && 'no Chrome', timeout: 180000 }, async () => {
   const { chromium } = require('playwright-core');
@@ -14,6 +14,8 @@ test('UI: accessibility, mobile layout and both languages', { skip: !chrome && '
   const c = client(app.base);
   const csrf = await signUp(c);
   const id = await createRequest(c, csrf);
+  await c.post('/alerts', { _csrf: csrf, province: 'madrid', procedure: 'fingerprints', office: 'Aluche' });
+  await app.db.prepare("INSERT INTO sightings (province, procedure, state, reporter_id, created_at) VALUES ('madrid','fingerprints','available',99,?)").run(Date.now() - 120000);
   await c.post(`/requests/${id}/booking`, { _csrf: csrf, date: day(7), time: '09:30', office_name: 'Oficina de Extranjería', reference: 'REF-777' });
   const browser = await chromium.launch({ executablePath: chrome });
   try {

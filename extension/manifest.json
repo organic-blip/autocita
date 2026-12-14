@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "AutoCita Booking Helper",
-  "version": "0.2.0",
-  "description": "Fills your saved AutoCita details into the official Cita Previa form when you click. You choose the slot, enter the SMS code and confirm yourself.",
+  "version": "0.3.0",
+  "description": "Fills your AutoCita details into the official Cita Previa form when you click, and lets you share what the page shows so others get alerted. Nothing is submitted for you.",
   "permissions": [
     "storage"
   ],
@@ -25,6 +25,7 @@
       ],
       "js": [
         "fill.js",
+        "detect.js",
         "content.js"
       ],
       "css": [

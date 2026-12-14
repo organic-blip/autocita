@@ -13,7 +13,7 @@
 <a class="skip" href="#main"><%= T('skip') %></a>
 <div class="banner" role="note"><%- icon('triangle-alert', 16) %><span><%= T('banner_test') %> <a href="/terms"><%= T('learn_more') %></a></span></div>
 <% if (user) {
-  const nav = [['/overview','layout-dashboard','nav_overview'],['/requests/new','calendar-plus','nav_new'],['/requests','list','nav_requests'],['/profile','user-round','nav_profile'],['/activity','activity','nav_activity'],['/notifications','bell','nav_notifications'],['/settings','settings','nav_settings']];
+  const nav = [['/overview','layout-dashboard','nav_overview'],['/alerts','bell-ring','nav_alerts'],['/requests/new','calendar-plus','nav_new'],['/requests','list','nav_requests'],['/profile','user-round','nav_profile'],['/activity','activity','nav_activity'],['/notifications','bell','nav_notifications'],['/settings','settings','nav_settings']];
   const current = (href) => (href === '/requests' ? (path === '/requests' || (/^\/requests\/\d+/.test(path))) : path === href || (href === '/demo' && path.startsWith('/demo'))) ? 'page' : null;
   const initials = (user.email || '?').slice(0, 2).toUpperCase();
 %>

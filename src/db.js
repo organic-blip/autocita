@@ -98,6 +98,45 @@ CREATE TABLE IF NOT EXISTS rate_limits (
   key TEXT NOT NULL,
   ts INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS alerts (
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL,
+  province TEXT NOT NULL,
+  procedure TEXT NOT NULL,
+  office TEXT,
+  status TEXT NOT NULL DEFAULT 'active',
+  last_notified_at INTEGER,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS sightings (
+  id INTEGER PRIMARY KEY,
+  province TEXT NOT NULL,
+  procedure TEXT NOT NULL,
+  office TEXT,
+  state TEXT NOT NULL,
+  source TEXT NOT NULL DEFAULT 'extension',
+  reporter_id INTEGER,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL,
+  endpoint TEXT NOT NULL UNIQUE,
+  p256dh TEXT NOT NULL,
+  auth TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS telegram_links (
+  code_hash TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS meta (
+  key TEXT PRIMARY KEY,
+  value TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_alerts_match ON alerts(province, procedure, status);
+CREATE INDEX IF NOT EXISTS idx_sightings_match ON sightings(province, procedure, created_at);
 CREATE INDEX IF NOT EXISTS idx_rate_limits ON rate_limits(key, ts);
 CREATE INDEX IF NOT EXISTS idx_requests_due ON requests(status, next_check_at);
 CREATE INDEX IF NOT EXISTS idx_events_user ON events(user_id, id);
@@ -140,6 +179,8 @@ const COLUMNS = [
   ['bookings', 'reminder_3d_at', 'TEXT'],
   ['bookings', 'reminder_1d_at', 'TEXT'],
   ['extension_tokens', 'expires_at', 'INTEGER'],
+  ['notifications', 'alert_id', 'INTEGER'],
+  ['users', 'notify_push', 'INTEGER NOT NULL DEFAULT 0'],
 ];
 
 async function migrate(client) {

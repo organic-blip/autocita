@@ -6,7 +6,9 @@ const { icon } = require('./icons');
 const sec = require('./security');
 const { zonedToUtc, formatDate, relative, ics } = require('./time');
 const { runReminders } = require('./reminders');
-const { notify, telegramEnabled } = require('./notify');
+const { notify, channels } = require('./notify');
+const alerts = require('./alerts');
+const tg = require('./telegram');
 const C = require('./catalog');
 const { SCENARIOS } = require('./providers/demo');
 
@@ -24,6 +26,7 @@ const TIME_PREFS = { any: ['08:00', '20:00'], morning: ['08:00', '14:00'], after
 const PREREQ = ['fingerprints', 'tie_collection'];
 
 const str = (v, max = 200) => String(v ?? '').trim().slice(0, max);
+const baseUrl = (req) => process.env.APP_URL || `${req.protocol}://${req.get('host')}`;
 const todayIn = (tz) => new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(new Date());
 const addDays = (date, n) => new Date(Date.parse(date + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
 
@@ -55,6 +58,7 @@ function createApp({ db, engine }) {
   app.disable('x-powered-by');
   if (process.env.VERCEL) app.set('trust proxy', 1);
   app.use(express.urlencoded({ extended: false, limit: '20kb' }));
+  app.use('/api', express.json({ limit: '8kb' }));
 
   app.use((req, res, next) => {
     res.set({
@@ -114,22 +118,29 @@ function createApp({ db, engine }) {
 
   // ---------- Shared data ----------
   async function state(userId) {
-    const [profile, ext, active, confirmed, upcoming] = await Promise.all([
+    const [profile, ext, active, confirmed, upcoming, user, alertCount, pushCount] = await Promise.all([
       db.prepare('SELECT * FROM profiles WHERE user_id = ?').get(userId),
       db.prepare('SELECT * FROM extension_tokens WHERE user_id = ? AND (expires_at IS NULL OR expires_at > ?)').get(userId, Date.now()),
       db.prepare(`SELECT * FROM requests WHERE user_id = ? AND mode = 'assisted' AND status IN ${ACTIVE_ASSISTED} ORDER BY id DESC LIMIT 1`).get(userId),
       db.prepare("SELECT COUNT(*) AS c FROM bookings b JOIN requests r ON r.id = b.request_id WHERE r.user_id = ? AND r.mode = 'assisted' AND b.status IN ('confirmed','attended')").get(userId),
       db.prepare("SELECT b.*, r.procedure, r.province FROM bookings b JOIN requests r ON r.id = b.request_id WHERE r.user_id = ? AND r.mode = 'assisted' AND b.status = 'confirmed' ORDER BY b.date, b.time").all(userId),
+      db.prepare('SELECT * FROM users WHERE id = ?').get(userId),
+      db.prepare("SELECT COUNT(*) AS c FROM alerts WHERE user_id = ? AND status = 'active'").get(userId),
+      db.prepare('SELECT COUNT(*) AS c FROM push_subscriptions WHERE user_id = ?').get(userId),
     ]);
+    const ch = channels();
+    const channelOn = { telegram: ch.telegram && !!user.notify_telegram && !!user.telegram_chat_id, email: ch.email && !!user.notify_email, push: ch.push && !!user.notify_push && pushCount.c > 0 };
     const nextUp = upcoming.find((b) => zonedToUtc(b.date, b.time, b.timezone) > Date.now()) || null;
-    const steps = { profile: !!profile, request: !!active || confirmed.c > 0, extension: !!ext, booked: confirmed.c > 0 };
+    const steps = { alert: alertCount.c > 0, channel: channelOn.telegram || channelOn.email || channelOn.push, profile: !!profile, extension: !!ext };
     let next;
-    if (!steps.profile) next = { key: 'next_profile', href: '/profile?from=welcome', label: 'next_profile_btn' };
-    else if (!active && !nextUp) next = { key: 'next_request', href: '/requests/new', label: 'next_request_btn' };
-    else if (!steps.extension) next = { key: 'next_extension', href: '/settings#extension', label: 'next_extension_btn' };
+    if (!steps.alert) next = { key: 'next_alert', href: '/alerts#new', label: 'next_alert_btn' };
+    else if (!steps.channel) next = { key: 'next_channel', href: '/settings#channels', label: 'next_channel_btn' };
     else if (active?.status === 'awaiting_booking') next = { key: 'next_book', href: `/requests/${active.id}`, label: 'next_book_btn' };
-    else next = { key: 'next_prepare', href: `/requests/${(nextUp || active).request_id || active.id}`, label: 'next_prepare_btn' };
-    return { profile, ext, active, confirmedCount: confirmed.c, nextUp, steps, next };
+    else if (nextUp) next = { key: 'next_prepare', href: `/requests/${nextUp.request_id}`, label: 'next_prepare_btn' };
+    else if (!steps.profile) next = { key: 'next_profile', href: '/profile?from=welcome', label: 'next_profile_btn' };
+    else if (!steps.extension) next = { key: 'next_extension', href: '/settings#extension', label: 'next_extension_btn' };
+    else next = { key: 'next_ready', href: '/alerts', label: 'next_ready_btn' };
+    return { profile, ext, active, confirmedCount: confirmed.c, nextUp, steps, next, alertCount: alertCount.c, channelOn };
   }
 
   const eventsFor = (userId, limit) => db.prepare(`SELECT e.*, r.mode FROM events e LEFT JOIN requests r ON r.id = e.request_id
@@ -183,7 +194,56 @@ function createApp({ db, engine }) {
   app.get('/welcome', auth, async (req, res) => res.render('welcome', await state(req.user.id)));
   app.get('/overview', auth, async (req, res) => {
     const st = await state(req.user.id);
-    res.render('overview', { ...st, events: await eventsFor(req.user.id, 6), telegram: telegramEnabled() && !!req.user.notify_telegram && !!req.user.telegram_chat_id });
+    res.render('overview', { ...st, events: await eventsFor(req.user.id, 6), alertRows: await alertRows(req.user.id), channelsAvailable: channels() });
+  });
+
+  // ---------- Availability alerts ----------
+  async function alertRows(userId) {
+    const rows = await db.prepare('SELECT * FROM alerts WHERE user_id = ? ORDER BY status, id DESC').all(userId);
+    for (const a of rows) a.st = await alerts.status(db, a);
+    return rows;
+  }
+  const renderAlerts = async (req, res, extra = {}, code = 200) => {
+    const st = await state(req.user.id);
+    res.status(code).render('alerts', {
+      rows: await alertRows(req.user.id), channelOn: st.channelOn, available: channels(), errors: {}, values: {},
+      history: await db.prepare("SELECT n.*, a.province, a.procedure FROM notifications n JOIN alerts a ON a.id = n.alert_id WHERE n.user_id = ? ORDER BY n.id DESC LIMIT 30").all(req.user.id),
+      PROVINCES: C.PROVINCES, PROCEDURES: C.PROCEDURES, OFFICIAL_URL: C.OFFICIAL_URL, MAX: alerts.MAX_ACTIVE, ...extra,
+    });
+  };
+  app.get('/alerts', auth, (req, res) => renderAlerts(req, res));
+  app.post('/alerts', auth, async (req, res) => {
+    const T = res.locals.T;
+    const v = { province: str(req.body.province, 40), procedure: str(req.body.procedure, 40), office: str(req.body.office, 80) };
+    const errors = {};
+    if (!C.findProvince(v.province)) errors.province = T('err_province');
+    if (!C.findProcedure(v.procedure)) errors.procedure = T('err_procedure');
+    if (!Object.keys(errors).length) {
+      const count = await db.prepare('SELECT COUNT(*) AS c FROM alerts WHERE user_id = ?').get(req.user.id);
+      if (count.c >= alerts.MAX_ACTIVE) errors.province = T('err_alert_limit', { n: alerts.MAX_ACTIVE });
+      else if (await db.prepare("SELECT 1 FROM alerts WHERE user_id = ? AND province = ? AND procedure = ? AND COALESCE(office,'') = ?").get(req.user.id, v.province, v.procedure, v.office)) errors.province = T('err_alert_exists');
+    }
+    if (Object.keys(errors).length) return renderAlerts(req, res, { errors, values: v }, 400);
+    const r = await db.prepare('INSERT INTO alerts (user_id, province, procedure, office) VALUES (?,?,?,?)').run(req.user.id, v.province, v.procedure, v.office || null);
+    await log(req.user.id, null, 'alert_created', `${v.province}|${v.procedure}`);
+    res.redirect(`/alerts?ok=alert_created#alert-${r.lastInsertRowid}`);
+  });
+  const ownAlert = async (req, res, next) => {
+    req.alert = await db.prepare('SELECT * FROM alerts WHERE id = ? AND user_id = ?').get(Number(req.params.id) || 0, req.user.id);
+    return req.alert ? next() : notFound(res);
+  };
+  for (const [action, statusTo] of [['pause', 'paused'], ['resume', 'active']]) {
+    app.post(`/alerts/:id/${action}`, auth, ownAlert, async (req, res) => {
+      await db.prepare('UPDATE alerts SET status = ? WHERE id = ?').run(statusTo, req.alert.id);
+      await log(req.user.id, null, `alert_${statusTo}`, `${req.alert.province}|${req.alert.procedure}`);
+      res.redirect(`/alerts?ok=alert_${statusTo}#alert-${req.alert.id}`);
+    });
+  }
+  app.post('/alerts/:id/delete', auth, ownAlert, async (req, res) => {
+    await db.prepare('DELETE FROM alerts WHERE id = ?').run(req.alert.id);
+    await db.prepare('UPDATE notifications SET alert_id = NULL WHERE alert_id = ?').run(req.alert.id);
+    await log(req.user.id, null, 'alert_deleted', `${req.alert.province}|${req.alert.procedure}`);
+    res.redirect('/alerts?ok=alert_deleted');
   });
 
   // ---------- Applicant profile ----------
@@ -366,16 +426,53 @@ function createApp({ db, engine }) {
   const settingsView = async (req, extra = {}) => ({
     ext: await db.prepare('SELECT * FROM extension_tokens WHERE user_id = ?').get(req.user.id),
     sessionsCount: (await db.prepare('SELECT COUNT(*) AS c FROM sessions WHERE user_id = ? AND expires_at > ?').get(req.user.id, Date.now())).c,
-    telegramAvailable: telegramEnabled(), newCode: null, errors: {}, ...extra,
+    available: channels(), pushCount: (await db.prepare('SELECT COUNT(*) AS c FROM push_subscriptions WHERE user_id = ?').get(req.user.id)).c,
+    vapidKey: process.env.VAPID_PUBLIC_KEY || '', tgLink: null, newCode: null, errors: {}, ...extra,
   });
   app.get('/settings', auth, async (req, res) => res.render('settings', await settingsView(req)));
   app.post('/settings', auth, async (req, res) => {
     const lang = LANGS.includes(req.body.language) ? req.body.language : 'en';
-    const chat = str(req.body.telegram_chat_id, 20);
-    if (chat && !/^-?\d{1,20}$/.test(chat)) return res.status(400).render('settings', await settingsView(req, { errors: { telegram: res.locals.T('err_telegram') } }));
-    await db.prepare('UPDATE users SET language = ?, notify_telegram = ?, telegram_chat_id = ? WHERE id = ?')
-      .run(lang, req.body.notify_telegram ? 1 : 0, chat || null, req.user.id);
-    res.redirect('/settings?ok=saved');
+    await db.prepare('UPDATE users SET language = ?, notify_telegram = ?, notify_email = ?, notify_push = ? WHERE id = ?')
+      .run(lang, req.body.notify_telegram ? 1 : 0, req.body.notify_email ? 1 : 0, req.body.notify_push ? 1 : 0, req.user.id);
+    res.redirect('/settings?ok=saved#channels');
+  });
+
+  // Telegram: one-time link, confirmed by Telegram calling our webhook.
+  app.post('/settings/telegram', auth, async (req, res) => {
+    const username = await tg.ensureSetup(db, baseUrl(req));
+    if (!username) return res.status(503).render('settings', await settingsView(req, { errors: { telegram: res.locals.T('err_telegram_setup') } }));
+    const code = await tg.createLink(db, req.user.id);
+    res.set('Cache-Control', 'no-store');
+    res.render('settings', await settingsView(req, { tgLink: `https://t.me/${username}?start=${code}` }));
+  });
+  app.post('/settings/telegram/disconnect', auth, async (req, res) => {
+    await db.prepare('UPDATE users SET telegram_chat_id = NULL, notify_telegram = 0 WHERE id = ?').run(req.user.id);
+    res.redirect('/settings?ok=saved#channels');
+  });
+  app.post('/api/telegram/webhook', async (req, res) => {
+    if (!process.env.TELEGRAM_BOT_TOKEN || !tg.validSecret(req.headers['x-telegram-bot-api-secret-token'])) return res.status(401).end();
+    await tg.handleUpdate(db, req.body).catch((e) => console.error(`[telegram] ${e.message}`));
+    res.json({ ok: true });
+  });
+
+  // Web push: the browser subscription is stored so alerts reach a closed tab.
+  app.post('/settings/push', auth, async (req, res) => {
+    const endpoint = str(req.body.endpoint, 1000); const p256dh = str(req.body.p256dh, 200); const authKey = str(req.body.auth, 100);
+    if (!/^https:\/\//.test(endpoint) || !p256dh || !authKey) return res.status(400).json({ ok: false });
+    await db.batch([
+      ['DELETE FROM push_subscriptions WHERE endpoint = ?', [endpoint]],
+      ['INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth) VALUES (?,?,?,?)', [req.user.id, endpoint, p256dh, authKey]],
+      ['UPDATE users SET notify_push = 1 WHERE id = ?', [req.user.id]],
+    ]);
+    res.json({ ok: true });
+  });
+  app.post('/settings/push/off', auth, async (req, res) => {
+    await db.batch([['DELETE FROM push_subscriptions WHERE user_id = ?', [req.user.id]], ['UPDATE users SET notify_push = 0 WHERE id = ?', [req.user.id]]]);
+    res.redirect('/settings?ok=saved#channels');
+  });
+  app.get('/sw.js', (req, res) => {
+    res.set({ 'Content-Type': 'text/javascript', 'Service-Worker-Allowed': '/', 'Cache-Control': 'no-cache' });
+    res.sendFile(path.join(__dirname, '..', 'public', 'sw.js'));
   });
   app.post('/settings/password', auth, async (req, res) => {
     const T = res.locals.T;
@@ -418,8 +515,9 @@ function createApp({ db, engine }) {
 
   const deleteUserData = (uid) => [
     ['DELETE FROM bookings WHERE request_id IN (SELECT id FROM requests WHERE user_id = ?)', [uid]],
-    ...['requests', 'notifications', 'events', 'profiles', 'extension_tokens'].map((tbl) => [`DELETE FROM ${tbl} WHERE user_id = ?`, [uid]]),
-    ['UPDATE users SET telegram_chat_id = NULL, notify_telegram = 0 WHERE id = ?', [uid]],
+    ...['requests', 'notifications', 'events', 'profiles', 'extension_tokens', 'alerts', 'push_subscriptions', 'telegram_links'].map((tbl) => [`DELETE FROM ${tbl} WHERE user_id = ?`, [uid]]),
+    ['UPDATE sightings SET reporter_id = NULL WHERE reporter_id = ?', [uid]],
+    ['UPDATE users SET telegram_chat_id = NULL, notify_telegram = 0, notify_push = 0 WHERE id = ?', [uid]],
   ];
   app.post('/settings/delete-personal', auth, async (req, res) => {
     await db.batch(deleteUserData(req.user.id));
@@ -454,6 +552,31 @@ function createApp({ db, engine }) {
     if (sec.needsReencrypt(p.doc_number_enc)) await db.prepare('UPDATE profiles SET doc_number_enc = ? WHERE user_id = ?').run(sec.encrypt(docNumber), row.user_id);
     res.json({ fullName: p.full_name, docType: p.doc_type, docNumber, nationality: p.nationality, email: p.contact_email, phone: p.phone });
   });
+  // What the reporter is looking for, so sharing takes one click. No personal data.
+  app.get('/api/ext/context', async (req, res) => {
+    const row = await extToken(req, res);
+    if (!row) return;
+    const mine = await db.prepare("SELECT province, procedure, office FROM alerts WHERE user_id = ? ORDER BY status = 'active' DESC, id DESC").all(row.user_id);
+    const req2 = await db.prepare("SELECT province, procedure FROM requests WHERE user_id = ? AND mode = 'assisted' ORDER BY id DESC LIMIT 1").get(row.user_id);
+    res.json({
+      suggestion: mine[0] || req2 || null,
+      provinces: C.PROVINCES.map((p) => ({ id: p.id, name: p.name })),
+      procedures: C.PROCEDURES.map((p) => ({ id: p.id, name: p.en })),
+    });
+  });
+  // A person reports what the official page shows them right now.
+  app.post('/api/ext/sighting', async (req, res) => {
+    const row = await extToken(req, res);
+    if (!row) return;
+    const b = req.body || {};
+    const province = str(b.province, 40); const procedure = str(b.procedure, 40);
+    const state = ['available', 'none'].includes(b.state) ? b.state : null;
+    if (!C.findProvince(province) || !C.findProcedure(procedure) || !state) return res.status(400).json({ error: 'invalid_report' });
+    if (await sec.rateLimited(db, `sighting:${row.user_id}`, 12, 3600000)) return res.status(429).json({ error: 'too_many_requests' });
+    const out = await alerts.report(db, { province, procedure, office: str(b.office, 80) || null, state, reporterId: row.user_id, baseUrl: baseUrl(req) });
+    await log(row.user_id, null, state === 'available' ? 'shared_available' : 'shared_none', `${province}|${procedure}`);
+    res.json({ ok: true, notified: out.notified });
+  });
   app.post('/api/ext/disconnect', async (req, res) => {
     const row = await extToken(req, res);
     if (!row) return;
@@ -470,6 +593,7 @@ function createApp({ db, engine }) {
     if (DEMO_ENABLED) { await engine.recover({ staleMs: 120000 }); await engine.tick({ limit: 50 }); }
     const reminders = await runReminders(db);
     await db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(Date.now());
+    await alerts.cleanup(db);
     res.json({ ok: true, reminders });
   });
 

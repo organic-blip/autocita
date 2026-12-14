@@ -1,0 +1,90 @@
+<%- include('partials/head', { title: T('alerts_title') }) %>
+<% const err = (k) => errors[k] ? `aria-invalid="true" aria-describedby="${k}-error"` : ''; %>
+<div class="page-head">
+  <div><h1><%= T('alerts_title') %></h1><p><%= T('alerts_sub') %></p></div>
+  <a class="btn" href="#new"><%- icon('plus') %> <%= T('new_alert') %></a>
+</div>
+
+<div class="alert info" role="note"><%- icon('info') %><p><%= T('alerts_honest') %></p></div>
+
+<section class="card mt" aria-labelledby="list-h">
+  <h2 id="list-h"><%= T('your_alerts') %></h2>
+  <% if (!rows.length) { %>
+    <div class="empty"><%- icon('bell-ring', 28) %><p><%= T('empty_alerts') %></p></div>
+  <% } else { %>
+  <ul class="plain-list stack">
+  <% rows.forEach(a => { const st = a.st; const active = a.status === 'active'; %>
+    <li class="alert-item" id="alert-<%= a.id %>">
+      <div class="card-head">
+        <div><h3 class="m0"><%= view.procName(a.procedure, lang) %></h3>
+          <p class="muted m0"><%- icon('map-pin', 16) %> <%= view.provinceName(a.province) %> · <%= a.office || T('any_office') %></p></div>
+        <span class="badge <%= active ? 'green' : 'amber' %>"><%= active ? T('alert_active') : T('alert_paused') %></span>
+      </div>
+      <dl class="kv">
+        <dt><%= T('monitoring_status') %></dt><dd><%= active ? T('mon_active') : T('mon_paused') %></dd>
+        <dt><%= T('availability') %></dt><dd>
+          <% if (st.availability === 'reported') { %><span class="badge green"><%- icon('calendar-check', 14) %> <%= T('av_reported', { when: view.ago(st.lastAvailable, lang) }) %></span>
+          <% } else if (st.availability === 'none') { %><span class="badge"><%- icon('calendar-x', 14) %> <%= T('av_none') %></span>
+          <% } else { %><span class="badge"><%= T('av_unknown') %></span><% } %></dd>
+        <dt><%= T('last_report') %></dt><dd><%= st.lastCheck ? view.ago(st.lastCheck, lang) : T('no_reports') %></dd>
+        <dt><%= T('last_alert') %></dt><dd><%= a.last_notified_at ? view.ago(a.last_notified_at, lang) : T('never') %></dd>
+        <dt><%= T('coverage') %></dt><dd><%= st.reporters %></dd>
+      </dl>
+      <% if (active && !st.reporters) { %><p class="hint"><%= T('coverage_low') %></p><% } %>
+      <div class="row mt-sm">
+        <% if (st.availability === 'reported') { %><a class="btn" href="<%= OFFICIAL_URL %>" target="_blank" rel="noopener"><%- icon('external-link') %> <%= T('open_official') %></a><% } %>
+        <form method="post" action="/alerts/<%= a.id %>/<%= active ? 'pause' : 'resume' %>" class="inline"><input type="hidden" name="_csrf" value="<%= csrf %>"><button class="btn secondary"><%- icon(active ? 'pause' : 'play') %> <%= active ? T('pause') : T('resume') %></button></form>
+        <form method="post" action="/alerts/<%= a.id %>/delete" class="inline"><input type="hidden" name="_csrf" value="<%= csrf %>"><button class="btn ghost"><%- icon('trash-2') %> <%= T('delete_alert') %></button></form>
+      </div>
+    </li>
+  <% }) %>
+  </ul>
+  <% } %>
+</section>
+
+<div class="grid grid-2 mt">
+  <section class="card" aria-labelledby="new-h" id="new">
+    <h2 id="new-h"><%= T('new_alert') %></h2>
+    <form method="post" action="/alerts" class="form" novalidate>
+      <input type="hidden" name="_csrf" value="<%= csrf %>">
+      <div class="field"><label for="province"><%= T('province') %></label>
+        <select id="province" name="province" required <%- err('province') %>><option value=""><%= T('choose') %></option>
+          <% PROVINCES.forEach(p => { %><option value="<%= p.id %>" <%= values.province === p.id ? 'selected' : '' %>><%= p.name %></option><% }) %></select>
+        <%- include('partials/field-error', { msg: errors.province, id: 'province' }) %></div>
+      <div class="field"><label for="procedure"><%= T('procedure') %></label>
+        <select id="procedure" name="procedure" required <%- err('procedure') %>><option value=""><%= T('choose') %></option>
+          <% PROCEDURES.forEach(p => { %><option value="<%= p.id %>" <%= values.procedure === p.id ? 'selected' : '' %>><%= p[lang] || p.en %></option><% }) %></select>
+        <%- include('partials/field-error', { msg: errors.procedure, id: 'procedure' }) %></div>
+      <div class="field"><label for="office"><%= T('office_optional') %></label>
+        <input id="office" name="office" maxlength="80" value="<%= values.office || '' %>" aria-describedby="office-hint"><span class="hint" id="office-hint"><%= T('office_hint') %></span></div>
+      <button class="btn" type="submit"><%- icon('bell-ring') %> <%= T('create_alert') %></button>
+    </form>
+  </section>
+  <section class="card" aria-labelledby="how-h">
+    <h2 id="how-h"><%= T('how_alerts') %></h2>
+    <ol class="steps-list">
+      <% [1,2,3,4].forEach(i => { %><li><div><p class="m0"><%= T('how_alerts_' + i) %></p></div></li><% }) %>
+    </ol>
+  </section>
+</div>
+
+<div class="grid grid-2 mt">
+  <section class="card" aria-labelledby="ch-h">
+    <div class="card-head"><h2 id="ch-h"><%= T('connected_channels') %></h2><a class="small" href="/settings#channels"><%= T('manage_channels') %></a></div>
+    <%- include('partials/channels', { channelOn, available }) %>
+  </section>
+  <section class="card" aria-labelledby="hist-h">
+    <h2 id="hist-h"><%= T('alert_history') %></h2>
+    <% if (!history.length) { %>
+      <div class="empty"><%- icon('bell', 28) %><p><%= T('empty_history') %></p></div>
+    <% } else { %>
+    <ul class="list">
+      <% history.forEach(n => { %>
+        <li class="list-row"><span><strong><%= T('channel_' + n.channel) %></strong> · <span class="muted"><%= view.provinceName(n.province) %>, <%= view.procName(n.procedure, lang) %></span></span>
+          <span><span class="badge <%= n.delivery === 'sent' ? 'green' : 'red' %>"><%= n.delivery === 'sent' ? T('delivered') : T('failed') %></span> <time class="muted small" datetime="<%= n.created_at.replace(' ', 'T') %>Z"><%= view.ago(n.created_at, lang) %></time></span></li>
+      <% }) %>
+    </ul>
+    <% } %>
+  </section>
+</div>
+<%- include('partials/foot') %>

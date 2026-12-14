@@ -1,5 +1,5 @@
 <%- include('partials/head', { title: T('welcome_title') }) %>
-<% const order = ['profile', 'request', 'extension', 'booked']; const doneCount = order.filter(k => steps[k]).length; const pct = Math.round(doneCount / 4 * 100); %>
+<% const order = ['alert', 'channel', 'profile', 'extension']; const doneCount = order.filter(k => steps[k]).length; const pct = Math.round(doneCount / 4 * 100); %>
 <div class="page-head"><div><h1><%= T('welcome_title') %></h1><p><%= T('welcome_sub') %></p></div></div>
 <section class="card" aria-labelledby="progress-h">
   <div class="card-head"><h2 id="progress-h"><%= T('setup_progress') %></h2><span class="muted small"><%= T('steps_done', { n: doneCount, total: 4 }) %></span></div>
@@ -8,10 +8,10 @@
 <ol class="stack plain-list mt" aria-label="<%= T('setup_steps') %>">
 <%
 const items = [
-  { key: 'profile', title: 'onb_profile', body: 'onb_profile_body', href: '/profile?from=welcome', btn: steps.profile ? 'edit' : 'onb_profile_btn' },
-  { key: 'request', title: 'onb_request', body: 'onb_request_body', href: active ? '/requests/' + active.id : '/requests/new', btn: steps.request ? 'view' : 'onb_request_btn', locked: !steps.profile },
+  { key: 'alert', title: 'onb_alert', body: 'onb_alert_body', href: '/alerts#new', btn: steps.alert ? 'view' : 'onb_alert_btn' },
+  { key: 'channel', title: 'onb_channel', body: 'onb_channel_body', href: '/settings#channels', btn: steps.channel ? 'manage' : 'onb_channel_btn' },
+  { key: 'profile', title: 'onb_profile_opt', body: 'onb_profile_opt_body', href: '/profile?from=welcome', btn: steps.profile ? 'edit' : 'onb_profile_btn' },
   { key: 'extension', title: 'onb_extension', body: 'onb_extension_body', href: '/settings#extension', btn: steps.extension ? 'manage' : 'onb_extension_btn' },
-  { key: 'booked', title: 'onb_book', body: 'onb_book_body', href: active ? '/requests/' + active.id : '/requests/new', btn: 'onb_book_btn', locked: !steps.request },
 ];
 items.forEach((it, i) => { const done = steps[it.key]; %>
   <li class="card onb <%= done ? 'done' : '' %>">

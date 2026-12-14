@@ -1,0 +1,10 @@
+<% const chRow = (key, ic, on, avail) => ({ key, ic, on, avail }); const list = [
+  chRow('inapp', 'bell', true, true), chRow('telegram', 'send', channelOn.telegram, available.telegram),
+  chRow('push', 'smartphone', channelOn.push, available.push), chRow('email', 'mail', channelOn.email, available.email) ]; %>
+<ul class="list">
+  <% list.forEach(c => { %>
+    <li class="list-row"><span><%- icon(c.ic) %> <%= T('channel_' + c.key) %></span>
+      <span class="badge <%= c.on ? 'green' : '' %>"><%= c.on ? T('ch_on') : (c.avail ? T('ch_off') : T('ch_unavailable')) %></span></li>
+  <% }) %>
+  <li class="list-row"><span><%- icon('smartphone') %> <%= T('channel_sms') %></span><span class="muted small"><%= T('sms_later') %></span></li>
+</ul>
