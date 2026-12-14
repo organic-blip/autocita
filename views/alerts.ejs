@@ -22,7 +22,7 @@
       </div>
       <dl class="kv">
         <dt><%= T('monitoring_status') %></dt><dd><%= active ? T('mon_active') : T('mon_paused') %></dd>
-        <dt><%= T('availability') %></dt><dd><%- include('partials/alert-status', { st }) %></dd>
+        <dt><%= T('latest_observation') %></dt><dd><%- include('partials/alert-status', { st }) %></dd>
         <% if (st.state !== 'not_covered') { %>
         <dt><%= T('last_observation') %></dt><dd><%= st.lastObservation ? view.ago(st.lastObservation, lang) : T('no_reports') %></dd>
         <dt><%= T('reports_24h') %></dt><dd><%= st.reports24h %></dd>

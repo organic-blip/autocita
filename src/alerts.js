@@ -36,10 +36,13 @@ async function ingest(db, obs, { baseUrl, now = Date.now() } = {}) {
   const observedAt = Number(obs.observedAt) || now;
   if (observedAt < now - MAX_AGE || observedAt > now + 60000) return { ok: false, error: 'stale_observation' };
   const expiresAt = observedAt + TTL[state];
-  const r = await db.prepare(`INSERT INTO sightings (province, procedure, office, state, source, reporter_id, partner_id, verified, observed_at, expires_at, created_at)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(obs.province, obs.procedure, obs.office || null, state, obs.source,
+  // public: bookable by anyone on the official website. reserved: quota only professionals can book.
+  const channel = obs.channel === 'reserved' ? 'reserved' : 'public';
+  const r = await db.prepare(`INSERT INTO sightings (province, procedure, office, state, source, channel, reporter_id, partner_id, verified, observed_at, expires_at, created_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`).run(obs.province, obs.procedure, obs.office || null, state, obs.source, channel,
     obs.reporterId ?? null, obs.partnerId ?? null, source.trusted ? 1 : 0, observedAt, expiresAt, now);
-  if (state !== 'available' || !source.trusted || !covered(obs)) return { ok: true, notified: 0 };
+  // Customers can only book public appointments, so only those alert them.
+  if (state !== 'available' || channel !== 'public' || !source.trusted || !covered(obs)) return { ok: true, notified: 0 };
   return { ok: true, notified: await alertMatching(db, { ...obs, id: r.lastInsertRowid, observedAt, expiresAt }, baseUrl, now) };
 }
 
@@ -64,10 +67,12 @@ async function alertMatching(db, s, baseUrl, now) {
       seen: clock(s.observedAt, s.province), expires: clock(s.expiresAt, s.province),
       feedback: `${baseUrl}/f/${feedback}`,
     };
+    // Links go through /go/<token> so we can measure when the customer opened the alert.
+    const open = `${baseUrl}/go/${feedback}`;
     await deliver(db, c, {
-      type: 'slot_reported', alertId: c.alert_id, sightingId: s.id, feedbackToken: feedback, url: C.OFFICIAL_URL,
+      type: 'slot_reported', alertId: c.alert_id, sightingId: s.id, feedbackToken: feedback, url: open, ackUrl: `${baseUrl}/api/push/ack/${feedback}`,
       subject: t(lang, 'n_slot_reported_s', vars), body: t(lang, 'n_slot_reported_b', vars),
-      button: { text: t(lang, 'open_official'), url: C.OFFICIAL_URL },
+      button: { text: t(lang, 'open_official'), url: open },
     });
     notified++;
   }
@@ -78,21 +83,31 @@ async function alertMatching(db, s, baseUrl, now) {
 // available / unavailable: a verified observation that has not expired. unknown: nothing current.
 async function status(db, alert, now = Date.now()) {
   if (!covered(alert)) return { state: 'not_covered', pilot: PILOT };
-  const rows = await db.prepare(`SELECT office, state, observed_at, expires_at FROM sightings
+  const rows = await db.prepare(`SELECT office, state, channel, observed_at, expires_at FROM sightings
     WHERE province = ? AND procedure = ? AND verified = 1 AND observed_at > ? ORDER BY observed_at DESC LIMIT 300`)
     .all(alert.province, alert.procedure, now - 7 * 86400000);
-  const mine = rows.filter((r) => !alert.office || !r.office || officeMatches(alert.office, r.office));
-  const current = mine.find((r) => r.expires_at > now);
-  const day = mine.filter((r) => r.observed_at > now - 86400000);
+  const all = rows.filter((r) => !alert.office || !r.office || officeMatches(alert.office, r.office));
+  const mine = all.filter((r) => r.channel === 'public');
+  // Latest report per office only; an older report never stands in for a newer expired one.
+  const latestPerOffice = new Map();
+  for (const r of mine) { const k = norm(r.office); if (!latestPerOffice.has(k)) latestPerOffice.set(k, r); }
+  const fresh = [...latestPerOffice.values()].filter((r) => r.expires_at > now);
+  const current = fresh.find((r) => r.state === 'available') || fresh[0] || null;
+  const reserved = all.find((r) => r.channel === 'reserved' && r.state === 'available' && r.expires_at > now);
   return {
     tz: C.findProvince(alert.province)?.tz, state: current ? current.state : 'unknown',
     observedAt: current?.observed_at || null, expiresAt: current?.expires_at || null, office: current?.office || null,
-    lastObservation: mine[0]?.observed_at || null, reports24h: day.length,
+    lastObservation: mine[0]?.observed_at || null, lastState: mine[0]?.state || null,
+    reports24h: mine.filter((r) => r.observed_at > now - 86400000).length,
+    reservedSeenAt: reserved?.observed_at || null,
   };
 }
 
 async function cleanup(db, now = Date.now()) {
   await db.prepare('DELETE FROM sightings WHERE created_at < ?').run(now - 90 * 86400000);
+  await db.prepare("DELETE FROM alert_feedback WHERE created_at < ?").run(now - 180 * 86400000);
+  await db.prepare("DELETE FROM notifications WHERE created_at < datetime('now', '-180 days')").run();
+  await db.prepare("DELETE FROM partner_applications WHERE status != 'pending' AND created_at < datetime('now', '-90 days')").run();
   await db.prepare('DELETE FROM telegram_links WHERE expires_at < ?').run(now);
 }
 

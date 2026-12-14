@@ -6,7 +6,7 @@ const { icon } = require('./icons');
 const sec = require('./security');
 const { zonedToUtc, formatDate, relative, ics } = require('./time');
 const { runReminders } = require('./reminders');
-const { notify, channels } = require('./notify');
+const { notify, channels, vapidKeys } = require('./notify');
 const alerts = require('./alerts');
 const tg = require('./telegram');
 const C = require('./catalog');
@@ -91,7 +91,7 @@ function createApp({ db, engine }) {
       flash: /^[a-z_]{1,40}$/.test(req.query.ok || '') ? T(`ok_${req.query.ok}`) : null,
       unread: 0, demoEnabled: DEMO_ENABLED, asset: (p) => `/static/${p}?v=${ASSET_V}`,
     });
-    if (req.method === 'POST' && !['/login', '/register'].includes(req.path) && !req.path.startsWith('/api/')) {
+    if (req.method === 'POST' && !['/login', '/register', '/partners/apply'].includes(req.path) && !req.path.startsWith('/api/')) {
       if (!req.session) return res.status(403).render('error', { title: T('err_signed_out'), message: T('err_signed_out_body') });
       if (req.body?._csrf !== req.session.csrf) return res.status(403).render('error', { title: T('err_expired'), message: T('err_expired_body') });
     }
@@ -151,6 +151,25 @@ function createApp({ db, engine }) {
   app.get('/privacy', (req, res) => res.render('legal', { page: 'privacy' }));
   app.get('/terms', (req, res) => res.render('legal', { page: 'terms' }));
   app.get('/forgot', (req, res) => res.render('forgot'));
+
+  // Partner programme: professionals apply; the operator checks their registration before approving.
+  const renderPartners = (res, extra = {}, code = 200) => res.status(code).render('partners', { errors: {}, values: {}, sent: false, PROVINCES: C.PROVINCES, pilot: alerts.PILOT, ...extra });
+  app.get('/partners', (req, res) => renderPartners(res));
+  app.post('/partners/apply', async (req, res) => {
+    const T = res.locals.T;
+    const v = { name: str(req.body.name, 120), kind: str(req.body.kind, 20), registration: str(req.body.registration, 120), email: str(req.body.email, 254).toLowerCase(), province: str(req.body.province, 40) };
+    const errors = {};
+    if (v.name.length < 2) errors.name = T('err_required');
+    if (!['lawyer', 'gestoria'].includes(v.kind)) errors.kind = T('err_required');
+    if (v.registration.length < 3) errors.registration = T('err_required');
+    if (!EMAIL_RE.test(v.email)) errors.email = T('err_email');
+    if (!C.findProvince(v.province)) errors.province = T('err_province');
+    if (req.body.consent !== 'yes') errors.consent = T('err_terms');
+    if (!Object.keys(errors).length && await sec.rateLimited(db, `partner-apply:${req.ip}`, 5, 3600000)) errors.email = T('err_too_many');
+    if (Object.keys(errors).length) return renderPartners(res, { errors, values: v }, 400);
+    await db.prepare('INSERT INTO partner_applications (name, kind, registration, email, province) VALUES (?,?,?,?,?)').run(v.name, v.kind, v.registration, v.email, v.province);
+    renderPartners(res, { sent: true });
+  });
 
   app.get('/login', (req, res) => (req.user ? res.redirect('/overview') : res.render('login', { error: null, email: '' })));
   app.post('/login', async (req, res) => {
@@ -427,7 +446,7 @@ function createApp({ db, engine }) {
     ext: await db.prepare('SELECT * FROM extension_tokens WHERE user_id = ?').get(req.user.id),
     sessionsCount: (await db.prepare('SELECT COUNT(*) AS c FROM sessions WHERE user_id = ? AND expires_at > ?').get(req.user.id, Date.now())).c,
     available: channels(), pushCount: (await db.prepare('SELECT COUNT(*) AS c FROM push_subscriptions WHERE user_id = ?').get(req.user.id)).c,
-    vapidKey: process.env.VAPID_PUBLIC_KEY || '', tgLink: null, newCode: null, errors: {}, ...extra,
+    vapidKey: vapidKeys()?.publicKey || '', tgLink: null, newCode: null, errors: {}, ...extra,
   });
   app.get('/settings', auth, async (req, res) => res.render('settings', await settingsView(req)));
   app.post('/settings', auth, async (req, res) => {
@@ -604,13 +623,29 @@ function createApp({ db, engine }) {
     const b = req.body || {};
     const province = str(b.province, 40); const procedure = str(b.procedure, 40); const office = str(b.office, 80);
     const state = { available: 'available', unavailable: 'unavailable', none: 'unavailable' }[b.state];
+    const channel = b.channel === undefined ? 'public' : (['public', 'reserved'].includes(b.channel) ? b.channel : null);
     const observedAt = typeof b.observedAt === 'number' ? b.observedAt : Date.parse(str(b.observedAt, 40));
-    if (!C.findProvince(province) || !C.findProcedure(procedure) || office.length < 3 || !state || !Number.isFinite(observedAt)) {
-      return res.status(400).json({ error: 'invalid_report', needs: 'province, procedure, exact office, state, observedAt' });
+    if (!C.findProvince(province) || !C.findProcedure(procedure) || office.length < 3 || !state || !channel || !Number.isFinite(observedAt)) {
+      return res.status(400).json({ error: 'invalid_report', needs: 'province, procedure, exact office, state, observedAt, channel (public|reserved)' });
     }
-    const out = await alerts.ingest(db, { source: 'partner', partnerId: p.id, province, procedure, office, state, observedAt }, { baseUrl: baseUrl(req) });
+    const out = await alerts.ingest(db, { source: 'partner', partnerId: p.id, province, procedure, office, state, channel, observedAt }, { baseUrl: baseUrl(req) });
     if (!out.ok) return res.status(422).json({ error: out.error });
-    res.json({ ok: true, notified: out.notified, verified: true, covered: alerts.covered({ province, procedure }) });
+    res.json({ ok: true, notified: out.notified, verified: true, channel, covered: alerts.covered({ province, procedure }) });
+  });
+
+  // Delivery measurement: the service worker confirms a push arrived; /go/ records when an alert was opened.
+  const TOKEN_RE = /^[a-f0-9]{32}$/;
+  app.post('/api/push/ack/:token', async (req, res) => {
+    if (TOKEN_RE.test(req.params.token)) {
+      await db.prepare("UPDATE notifications SET delivered_ms = COALESCE(delivered_ms, ?) WHERE feedback_token = ? AND channel = 'push'").run(Date.now(), req.params.token);
+    }
+    res.status(204).end();
+  });
+  app.get('/go/:token', async (req, res) => {
+    if (TOKEN_RE.test(req.params.token)) {
+      await db.prepare("UPDATE notifications SET opened_ms = COALESCE(opened_ms, ?) WHERE feedback_token = ? AND channel = 'inapp'").run(Date.now(), req.params.token);
+    }
+    res.redirect(C.OFFICIAL_URL);
   });
 
   // ---------- Alert feedback: did the customer get the appointment? ----------

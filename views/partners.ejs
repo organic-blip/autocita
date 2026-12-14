@@ -1,0 +1,33 @@
+<%- include('partials/head', { title: T('pt_title') }) %>
+<% const err = (k) => errors[k] ? `aria-invalid="true" aria-describedby="${k}-error"` : ''; %>
+<div class="card form-wide">
+  <a class="brand" href="/"><%- icon('calendar-check', 24) %> AutoCita</a>
+  <h1><%= T('pt_title') %></h1>
+  <p class="muted"><%= T('pt_sub', { province: view.provinceName(pilot.province), procedure: view.procName(pilot.procedure, lang) }) %></p>
+  <h2><%= T('pt_how') %></h2>
+  <ol class="steps-list">
+    <% [1,2,3,4].forEach(i => { %><li><div><p class="m0"><%= T('pt_step' + i) %></p></div></li><% }) %>
+  </ol>
+  <div class="alert info"><%- icon('shield-check') %><p><%= T('pt_rules') %></p></div>
+  <% if (sent) { %>
+    <div class="alert success" role="status"><%- icon('circle-check') %><p><%= T('pt_sent') %></p></div>
+  <% } else { %>
+  <form method="post" action="/partners/apply" class="form mt" novalidate>
+    <div class="field"><label for="name"><%= T('pt_name') %></label><input id="name" name="name" required maxlength="120" value="<%= values.name || '' %>" <%- err('name') %>><%- include('partials/field-error', { msg: errors.name, id: 'name' }) %></div>
+    <div class="field"><label for="kind"><%= T('pt_kind') %></label>
+      <select id="kind" name="kind" required <%- err('kind') %>><option value=""><%= T('choose') %></option>
+        <option value="lawyer" <%= values.kind === 'lawyer' ? 'selected' : '' %>><%= T('pt_lawyer') %></option>
+        <option value="gestoria" <%= values.kind === 'gestoria' ? 'selected' : '' %>><%= T('pt_gestoria') %></option></select>
+      <%- include('partials/field-error', { msg: errors.kind, id: 'kind' }) %></div>
+    <div class="field"><label for="registration"><%= T('pt_registration') %></label><input id="registration" name="registration" required maxlength="120" value="<%= values.registration || '' %>" aria-describedby="registration-hint" <%- err('registration') %>><span class="hint" id="registration-hint"><%= T('pt_registration_hint') %></span><%- include('partials/field-error', { msg: errors.registration, id: 'registration' }) %></div>
+    <div class="field"><label for="email"><%= T('email') %></label><input id="email" type="email" name="email" required autocomplete="email" value="<%= values.email || '' %>" <%- err('email') %>><%- include('partials/field-error', { msg: errors.email, id: 'email' }) %></div>
+    <div class="field"><label for="province"><%= T('province') %></label>
+      <select id="province" name="province" required <%- err('province') %>><option value=""><%= T('choose') %></option>
+        <% PROVINCES.forEach(p => { %><option value="<%= p.id %>" <%= values.province === p.id ? 'selected' : '' %>><%= p.name %></option><% }) %></select>
+      <%- include('partials/field-error', { msg: errors.province, id: 'province' }) %></div>
+    <div class="field"><label class="check"><input type="checkbox" name="consent" value="yes" required <%- err('consent') %>> <span><%- T('pt_consent', { privacy: '<a href="/privacy" target="_blank" rel="noopener">' + T('privacy') + '</a>' }) %></span></label><%- include('partials/field-error', { msg: errors.consent, id: 'consent' }) %></div>
+    <button class="btn block" type="submit"><%= T('pt_apply') %></button>
+  </form>
+  <% } %>
+</div>
+<%- include('partials/foot') %>

@@ -43,7 +43,7 @@ test('UI: accessibility, mobile layout and both languages', { skip: !chrome && '
         if (overflow > 1) problems.push(`${lang} ${p}: horizontal overflow ${overflow}px on mobile`);
       }
     }
-    for (const p of ['/login', '/register', '/forgot', '/terms']) {
+    for (const p of ['/login', '/register', '/forgot', '/terms', '/partners']) {
       const anon = await browser.newPage({ bypassCSP: true });
       await anon.goto(app.base + p);
       await anon.addScriptTag({ content: AXE });

@@ -39,9 +39,21 @@ const en = {
   err_reference: 'Enter the reference from your confirmation (3 to 40 letters, numbers or dashes).', err_already_booked: 'This request already has an appointment.', err_current_password: 'Your current password is incorrect.',
   err_offices: 'Choose at least one demo office.', err_demo_limit: 'You can run up to 3 demo simulations at a time.',
 
-  st_available: 'Available: verified report at {seen}, valid until {expires}', st_unavailable: 'Unavailable: verified report at {seen}', st_unknown: 'Unknown: no current verified report',
+  st_available: 'Appointments seen at {seen} ({ago}) by a verified partner. They may already be gone.', st_unavailable: 'No appointments seen at {seen} ({ago})', st_unknown: 'Unknown: no verified report yet',
   st_not_covered: 'Not covered yet. The pilot covers {province}, {procedure} only.', reports_24h: 'Verified reports (24 h)', last_observation: 'Last verified report',
   fb_title: 'Did you get an appointment?', fb_sub: 'Your answer helps us check that alerts are accurate.', fb_booked: 'Yes, I booked one', fb_gone: 'No, they were already gone', fb_not_tried: 'I didn’t try', fb_thanks: 'Thank you. Your answer was saved.',
+  st_unknown_last: 'Unknown. Last verified report {ago}.', st_reserved: 'Professional-reserved appointments seen at {seen}. Only lawyers or gestorías can book these.',
+  latest_observation: 'Latest verified observation',
+  pt_title: 'Partner programme for lawyers and gestorías', pt_sub: 'Help your clients and others: tell AutoCita when you see free appointments on the official website. Pilot: {province}, {procedure}.',
+  pt_how: 'How it works', pt_step1: 'Apply below. We check your registration with your Colegio’s public directory before approving.',
+  pt_step2: 'You receive a private partner code. Paste it into the AutoCita Chrome extension.',
+  pt_step3: 'When you use the official Cita Previa website as normal, click “Share availability” and choose what the page shows. The office and the exact time are sent with it.',
+  pt_step4: 'Customers waiting for that appointment get an alert straight away. You can see how many were alerted.',
+  pt_rules: 'Report only what you see yourself on the official website. Never use bots or automatic checking. Never share applicants’ personal data. Say if appointments are reserved for professionals. False reports lead to suspension.',
+  pt_name: 'Name or firm', pt_kind: 'Profession', pt_lawyer: 'Lawyer (abogado/a)', pt_gestoria: 'Gestor/a administrativo/a',
+  pt_registration: 'Registration number and Colegio', pt_registration_hint: 'For example: ICAM 12345, or Colegio de Gestores de Madrid 678.',
+  pt_consent: 'I agree to the partner rules above and the {privacy}.', pt_apply: 'Apply to become a partner',
+  pt_sent: 'Thank you. We will check your registration and email you within a few working days.',
   nav_alerts: 'Alerts', alerts_title: 'Availability alerts', alerts_sub: 'We tell you when appointments are reported, so you never have to keep checking.',
   how_alerts: 'How alerts work', how_alerts_1: 'Choose your province and procedure. No ID number is needed.',
   how_alerts_2: 'When a verified partner sees free appointments on the official website, they report the office and the time they saw them.',
@@ -51,7 +63,7 @@ const en = {
   new_alert: 'New alert', create_alert: 'Create alert', office_optional: 'Office (optional)', office_hint: 'Leave empty to hear about any office in the province.', any_office: 'any office',
   alert_active: 'Active', alert_paused: 'Paused', pause: 'Pause', resume: 'Resume', delete_alert: 'Delete alert',
   monitoring_status: 'Monitoring', mon_active: 'Watching for reports', mon_paused: 'Paused: no alerts will be sent',
-  last_report: 'Last report', no_reports: 'No reports yet', availability: 'Availability',
+  last_report: 'Last report', no_reports: 'No reports yet',
   last_alert: 'Last alert sent', your_alerts: 'Your alerts', empty_alerts: 'No alerts yet. Create one and we will tell you when appointments are reported.',
   alert_history: 'Notification history', empty_history: 'No alerts sent yet.', channel_label: 'Channel', delivered: 'Sent', failed: 'Failed', when_label: 'When',
   connected_channels: 'Notification channels', manage_channels: 'Manage channels',
@@ -59,7 +71,7 @@ const en = {
   ch_on: 'On', ch_off: 'Off', ch_unavailable: 'Not set up yet', sms_later: 'Optional, coming later (each message costs money)',
   err_province: 'Choose a province.', err_procedure: 'Choose a procedure.', err_alert_limit: 'You can have up to {n} alerts.', err_alert_exists: 'You already have this alert.',
   ok_alert_created: 'Alert created. We will message you when appointments are reported.', ok_alert_active: 'Alert resumed.', ok_alert_paused: 'Alert paused.', ok_alert_deleted: 'Alert deleted.',
-  n_slot_reported_s: 'Appointments available: {province}, {procedure}',
+  n_slot_reported_s: 'Appointments seen: {province}, {procedure}',
   n_slot_reported_b: 'A verified partner saw free appointments at {office} at {seen} (local time). This report expires at {expires}. Appointments often go within minutes and are not guaranteed. Open the official website and book now. Did you get one? Tell us: {feedback}',
   tg_connected: 'Connected. AutoCita will message you here when appointments are reported. Send /stop to turn this off.',
   tg_link_invalid: 'This link has expired. Create a new one in AutoCita → Settings.',
@@ -196,7 +208,7 @@ const en = {
   privacy_body: `AutoCita is an independent tool that helps you prepare for and keep track of Spanish immigration appointments. This is a test version.
 
 ## What we store
-Your account email and a scrambled (hashed) password. Your applicant profile: full name, document type, document number (encrypted), nationality, contact email and phone. Your appointment requests, the appointment details you save, activity history and notifications. Your availability alerts (province, procedure, optional office) and, if you connect them, your Telegram chat ID and browser push address. When you share what the official website shows, we store the province, procedure, office, what you saw and the time, linked to your account so we can stop abuse. It never includes your personal details.
+Your account email and a scrambled (hashed) password. Your applicant profile: full name, document type, document number (encrypted), nationality, contact email and phone. Your appointment requests, the appointment details you save, activity history and notifications. Your availability alerts (province, procedure, optional office) and, if you connect them, your Telegram chat ID and browser push address. When you share what the official website shows, we store the province, procedure, office, what you saw and the time, linked to your account so we can stop abuse. It never includes your personal details. To check that alerts work, we record when each alert was sent, whether a push alert reached your device, when you opened it and your answer to “did you get an appointment?”. Alerts and these records are deleted after 180 days, reports after 90 days. Partners: we store your name, profession, registration number, email and province to verify you.
 
 ## Why
 To fill the official booking form when you ask the extension to, to show your appointments and to send reminders. We do not sell your data, and we do not use it for advertising.
@@ -268,9 +280,21 @@ const es = {
   err_reference: 'Introduce la referencia de tu justificante (de 3 a 40 letras, números o guiones).', err_already_booked: 'Esta solicitud ya tiene una cita.', err_current_password: 'Tu contraseña actual no es correcta.',
   err_offices: 'Elige al menos una oficina demo.', err_demo_limit: 'Puedes tener hasta 3 simulaciones a la vez.',
 
-  st_available: 'Disponible: aviso verificado a las {seen}, válido hasta las {expires}', st_unavailable: 'No disponible: aviso verificado a las {seen}', st_unknown: 'Desconocido: no hay ningún aviso verificado vigente',
+  st_available: 'Citas vistas a las {seen} ({ago}) por un colaborador verificado. Puede que ya no queden.', st_unavailable: 'Sin citas a las {seen} ({ago})', st_unknown: 'Desconocido: aún no hay avisos verificados',
   st_not_covered: 'Aún no cubierta. El piloto solo cubre {province}, {procedure}.', reports_24h: 'Avisos verificados (24 h)', last_observation: 'Último aviso verificado',
   fb_title: '¿Conseguiste una cita?', fb_sub: 'Tu respuesta nos ayuda a comprobar que las alertas son correctas.', fb_booked: 'Sí, reservé una', fb_gone: 'No, ya no quedaban', fb_not_tried: 'No lo intenté', fb_thanks: 'Gracias. Hemos guardado tu respuesta.',
+  st_unknown_last: 'Desconocido. Último aviso verificado {ago}.', st_reserved: 'Citas reservadas a profesionales vistas a las {seen}. Solo abogados o gestorías pueden reservarlas.',
+  latest_observation: 'Última observación verificada',
+  pt_title: 'Programa de colaboradores para abogados y gestorías', pt_sub: 'Ayuda a tus clientes y a otras personas: avisa a AutoCita cuando veas citas libres en la web oficial. Piloto: {province}, {procedure}.',
+  pt_how: 'Cómo funciona', pt_step1: 'Solicítalo abajo. Comprobamos tu número de colegiado en el directorio público de tu Colegio antes de aprobarlo.',
+  pt_step2: 'Recibes un código privado de colaborador. Pégalo en la extensión de Chrome de AutoCita.',
+  pt_step3: 'Cuando uses la web oficial de Cita Previa como siempre, pulsa «Compartir disponibilidad» e indica lo que muestra la página. Se envían la oficina y la hora exacta.',
+  pt_step4: 'Las personas que esperan esa cita reciben una alerta al momento. Verás a cuántas se avisó.',
+  pt_rules: 'Informa solo de lo que veas tú en la web oficial. Nunca uses bots ni consultas automáticas. Nunca compartas datos personales de solicitantes. Indica si las citas están reservadas a profesionales. Los avisos falsos suponen la suspensión.',
+  pt_name: 'Nombre o despacho', pt_kind: 'Profesión', pt_lawyer: 'Abogado/a', pt_gestoria: 'Gestor/a administrativo/a',
+  pt_registration: 'Número de colegiado y Colegio', pt_registration_hint: 'Por ejemplo: ICAM 12345, o Colegio de Gestores de Madrid 678.',
+  pt_consent: 'Acepto las normas para colaboradores y la {privacy}.', pt_apply: 'Solicitar ser colaborador',
+  pt_sent: 'Gracias. Comprobaremos tu colegiación y te escribiremos en unos días laborables.',
   nav_alerts: 'Alertas', alerts_title: 'Alertas de disponibilidad', alerts_sub: 'Te avisamos cuando se informa de citas, para que no tengas que mirar una y otra vez.',
   how_alerts: 'Cómo funcionan las alertas', how_alerts_1: 'Elige tu provincia y tu trámite. No hace falta ningún número de documento.',
   how_alerts_2: 'Cuando un colaborador verificado ve citas libres en la web oficial, informa de la oficina y la hora en que las vio.',
@@ -280,7 +304,7 @@ const es = {
   new_alert: 'Nueva alerta', create_alert: 'Crear alerta', office_optional: 'Oficina (opcional)', office_hint: 'Déjalo vacío para recibir avisos de cualquier oficina de la provincia.', any_office: 'cualquier oficina',
   alert_active: 'Activa', alert_paused: 'En pausa', pause: 'Pausar', resume: 'Reanudar', delete_alert: 'Eliminar alerta',
   monitoring_status: 'Seguimiento', mon_active: 'Atenta a nuevos avisos', mon_paused: 'En pausa: no se enviarán alertas',
-  last_report: 'Último aviso', no_reports: 'Aún no hay avisos', availability: 'Disponibilidad',
+  last_report: 'Último aviso', no_reports: 'Aún no hay avisos',
   last_alert: 'Última alerta enviada', your_alerts: 'Tus alertas', empty_alerts: 'Aún no tienes alertas. Crea una y te avisaremos cuando haya citas.',
   alert_history: 'Historial de notificaciones', empty_history: 'Aún no se ha enviado ninguna alerta.', channel_label: 'Canal', delivered: 'Enviada', failed: 'Fallida', when_label: 'Cuándo',
   connected_channels: 'Canales de notificación', manage_channels: 'Gestionar canales',
@@ -288,7 +312,7 @@ const es = {
   ch_on: 'Activado', ch_off: 'Desactivado', ch_unavailable: 'Aún no configurado', sms_later: 'Opcional, llegará más adelante (cada mensaje tiene coste)',
   err_province: 'Elige una provincia.', err_procedure: 'Elige un trámite.', err_alert_limit: 'Puedes tener hasta {n} alertas.', err_alert_exists: 'Ya tienes esta alerta.',
   ok_alert_created: 'Alerta creada. Te escribiremos cuando se informe de citas.', ok_alert_active: 'Alerta reanudada.', ok_alert_paused: 'Alerta en pausa.', ok_alert_deleted: 'Alerta eliminada.',
-  n_slot_reported_s: 'Citas disponibles: {province}, {procedure}',
+  n_slot_reported_s: 'Citas vistas: {province}, {procedure}',
   n_slot_reported_b: 'Un colaborador verificado vio citas libres en {office} a las {seen} (hora local). Este aviso caduca a las {expires}. Suelen agotarse en minutos y no están garantizadas. Abre la web oficial y reserva ya. ¿Conseguiste una? Cuéntanoslo: {feedback}',
   tg_connected: 'Conectado. AutoCita te escribirá aquí cuando haya citas. Envía /stop para desactivarlo.',
   tg_link_invalid: 'Este enlace ha caducado. Crea uno nuevo en AutoCita → Ajustes.',
@@ -425,7 +449,7 @@ const es = {
   privacy_body: `AutoCita es una herramienta independiente que te ayuda a preparar y seguir tus citas de extranjería en España. Esta es una versión de prueba.
 
 ## Qué guardamos
-El correo de tu cuenta y tu contraseña en forma cifrada no reversible (hash). Tu perfil de solicitante: nombre completo, tipo y número de documento (cifrado), nacionalidad, correo de contacto y teléfono. Tus solicitudes, los datos de las citas que guardes, el historial de actividad y las notificaciones. Tus alertas de disponibilidad (provincia, trámite y oficina opcional) y, si los conectas, tu ID de chat de Telegram y la dirección push de tu navegador. Cuando compartes lo que muestra la web oficial, guardamos la provincia, el trámite, la oficina, lo que viste y la hora, vinculados a tu cuenta para evitar abusos. Nunca incluye tus datos personales.
+El correo de tu cuenta y tu contraseña en forma cifrada no reversible (hash). Tu perfil de solicitante: nombre completo, tipo y número de documento (cifrado), nacionalidad, correo de contacto y teléfono. Tus solicitudes, los datos de las citas que guardes, el historial de actividad y las notificaciones. Tus alertas de disponibilidad (provincia, trámite y oficina opcional) y, si los conectas, tu ID de chat de Telegram y la dirección push de tu navegador. Cuando compartes lo que muestra la web oficial, guardamos la provincia, el trámite, la oficina, lo que viste y la hora, vinculados a tu cuenta para evitar abusos. Nunca incluye tus datos personales. Para comprobar que las alertas funcionan, registramos cuándo se envió cada alerta, si una alerta push llegó a tu dispositivo, cuándo la abriste y tu respuesta a «¿conseguiste una cita?». Las alertas y estos registros se borran a los 180 días, y los avisos a los 90 días. Colaboradores: guardamos tu nombre, profesión, número de colegiado, correo y provincia para verificarte.
 
 ## Para qué
 Para rellenar el formulario oficial cuando se lo pides a la extensión, mostrar tus citas y enviarte recordatorios. No vendemos tus datos ni los usamos para publicidad.

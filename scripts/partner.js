@@ -1,5 +1,8 @@
 // Manage verified partners (operator only, run locally with the database credentials).
-//   npm run partner -- add "Name" lawyer "ICAM 12345" "Checked on the ICAM public directory on 2026-12-14"
+//   npm run partner -- applications                       (pending applications from /partners)
+//   npm run partner -- approve <applicationId> "Checked ICAM public directory 2026-12-14: active"
+//   npm run partner -- reject <applicationId>
+//   npm run partner -- add "Name" lawyer "ICAM 12345" "How it was verified"
 //   npm run partner -- list | suspend <id> | activate <id> | new-code <id>
 // The partner code is printed once. Only its hash is stored.
 const sec = require('../src/security');
@@ -17,6 +20,18 @@ const open = require('./db');
     const c = code();
     const r = await db.prepare('INSERT INTO partners (name, kind, registration, verification_note, token_hash) VALUES (?,?,?,?,?)').run(name, kind, registration, note, sec.sha256(c));
     console.log(`Partner ${r.lastInsertRowid} added. Give them this code privately (shown once):\n${c}`);
+  } else if (cmd === 'applications') {
+    console.table(await db.prepare("SELECT id, name, kind, registration, email, province, created_at FROM partner_applications WHERE status = 'pending'").all());
+  } else if (cmd === 'approve') {
+    const app = await db.prepare("SELECT * FROM partner_applications WHERE id = ? AND status = 'pending'").get(Number(a[0]));
+    if (!app || !a[1]) throw new Error('Usage: approve <applicationId> "<how the registration was verified>"');
+    const c = code();
+    const r = await db.prepare('INSERT INTO partners (name, kind, registration, verification_note, token_hash) VALUES (?,?,?,?,?)').run(app.name, app.kind, app.registration, a[1], sec.sha256(c));
+    await db.prepare("UPDATE partner_applications SET status = 'approved' WHERE id = ?").run(app.id);
+    console.log(`Approved as partner ${r.lastInsertRowid}. Send this code privately to ${app.email} (shown once):\n${c}`);
+  } else if (cmd === 'reject') {
+    await db.prepare("UPDATE partner_applications SET status = 'rejected' WHERE id = ?").run(Number(a[0]));
+    console.log(`Application ${a[0]} rejected.`);
   } else if (cmd === 'list') {
     console.table(await db.prepare('SELECT id, name, kind, registration, status, verified_at FROM partners').all());
   } else if (['suspend', 'activate'].includes(cmd)) {
@@ -27,7 +42,7 @@ const open = require('./db');
     await db.prepare('UPDATE partners SET token_hash = ? WHERE id = ?').run(sec.sha256(c), Number(a[0]));
     console.log(`New code for partner ${a[0]} (old code stops working):\n${c}`);
   } else {
-    console.log('Commands: add, list, suspend <id>, activate <id>, new-code <id>');
+    console.log('Commands: applications, approve <id> "<note>", reject <id>, add, list, suspend <id>, activate <id>, new-code <id>');
   }
   db.close();
 })().catch((e) => { console.error(e.message); process.exit(1); });

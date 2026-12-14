@@ -141,6 +141,16 @@ CREATE TABLE IF NOT EXISTS partners (
   token_hash TEXT NOT NULL UNIQUE,
   status TEXT NOT NULL DEFAULT 'active'
 );
+CREATE TABLE IF NOT EXISTS partner_applications (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  registration TEXT NOT NULL,
+  email TEXT NOT NULL,
+  province TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 CREATE TABLE IF NOT EXISTS alert_feedback (
   notification_id INTEGER PRIMARY KEY,
   outcome TEXT NOT NULL,
@@ -203,6 +213,9 @@ const COLUMNS = [
   ['notifications', 'sighting_id', 'INTEGER'],
   ['notifications', 'sent_ms', 'INTEGER'],
   ['notifications', 'feedback_token', 'TEXT'],
+  ['notifications', 'delivered_ms', 'INTEGER'],
+  ['notifications', 'opened_ms', 'INTEGER'],
+  ['sightings', 'channel', "TEXT NOT NULL DEFAULT 'public'"],
 ];
 
 async function migrate(client) {

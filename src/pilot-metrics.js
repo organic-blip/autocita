@@ -21,9 +21,10 @@ function inServiceHours(ms) {
 async function pilotMetrics(db, { days = 14, now = Date.now() } = {}) {
   const from = now - days * 86400000;
   const scope = [PILOT.province, PILOT.procedure, from];
-  const obs = await db.prepare(`SELECT id, state, source, verified, partner_id, observed_at, expires_at, created_at FROM sightings
+  const obs = await db.prepare(`SELECT id, state, source, channel, verified, partner_id, observed_at, expires_at, created_at FROM sightings
     WHERE province = ? AND procedure = ? AND observed_at >= ? ORDER BY observed_at`).all(...scope);
-  const verified = obs.filter((o) => o.verified);
+  const verified = obs.filter((o) => o.verified && o.channel === 'public');
+  const reserved = obs.filter((o) => o.verified && o.channel === 'reserved');
 
   // Coverage: share of service-hour buckets with a current verified observation.
   let buckets = 0; let known = 0; let availableBuckets = 0;
@@ -38,7 +39,7 @@ async function pilotMetrics(db, { days = 14, now = Date.now() } = {}) {
   const inHours = verified.filter((o) => inServiceHours(o.observed_at));
   for (let i = 1; i < inHours.length; i++) gaps.push((inHours[i].observed_at - inHours[i - 1].observed_at) / 60000);
 
-  const notes = await db.prepare(`SELECT n.id, n.user_id, n.channel, n.delivery, n.sent_ms, n.created_at, s.observed_at, s.created_at AS received_at, f.outcome
+  const notes = await db.prepare(`SELECT n.id, n.user_id, n.channel, n.delivery, n.sent_ms, n.delivered_ms, n.opened_ms, n.created_at, s.observed_at, s.created_at AS received_at, f.outcome
     FROM notifications n JOIN sightings s ON s.id = n.sighting_id LEFT JOIN alert_feedback f ON f.notification_id = n.id
     WHERE s.province = ? AND s.procedure = ? AND s.observed_at >= ?`).all(...scope);
   const inapp = notes.filter((n) => n.channel === 'inapp');
@@ -50,6 +51,16 @@ async function pilotMetrics(db, { days = 14, now = Date.now() } = {}) {
     if (n.delivery === 'sent') channels[n.channel].latencies.push((n.sent_ms - n.observed_at) / 1000);
   }
   const allLatency = external.filter((n) => n.delivery === 'sent').map((n) => (n.sent_ms - n.observed_at) / 1000);
+  const sec = (a, b) => (a - b) / 1000;
+  // Full delay chain: seen on the page -> received by AutoCita -> sent -> on the device -> opened.
+  const delays = {
+    observedToReceivedSecP50: quantile(inapp.map((n) => sec(n.received_at, n.observed_at)), 0.5),
+    receivedToSentSecP50: quantile(external.filter((n) => n.delivery === 'sent').map((n) => sec(n.sent_ms, n.received_at)), 0.5),
+    observedToDeviceSecP50: quantile(external.filter((n) => n.delivered_ms).map((n) => sec(n.delivered_ms, n.observed_at)), 0.5),
+    observedToOpenedSecP50: quantile(inapp.filter((n) => n.opened_ms).map((n) => sec(n.opened_ms, n.observed_at)), 0.5),
+    pushConfirmedOnDevicePct: pct(external.filter((n) => n.channel === 'push' && n.delivered_ms).length, external.filter((n) => n.channel === 'push' && n.delivery === 'sent').length),
+    openedPct: pct(inapp.filter((n) => n.opened_ms).length, inapp.length),
+  };
   const outcomes = { booked: 0, gone: 0, not_tried: 0 };
   for (const n of inapp) if (n.outcome) outcomes[n.outcome]++;
   const answered = outcomes.booked + outcomes.gone + outcomes.not_tried;
@@ -74,7 +85,7 @@ async function pilotMetrics(db, { days = 14, now = Date.now() } = {}) {
     pilot: PILOT, days, serviceHours: 'Mon–Fri 08:00–20:00 Europe/Madrid',
     observations: {
       verified: verified.length, verifiedAvailable: verified.filter((o) => o.state === 'available').length,
-      unverifiedCommunity: obs.length - verified.length,
+      reservedForProfessionals: reserved.length, unverifiedCommunity: obs.filter((o) => !o.verified).length,
       reportingDelaySecP50: quantile(verified.map((o) => (o.created_at - o.observed_at) / 1000), 0.5),
     },
     coverage: {
@@ -83,7 +94,7 @@ async function pilotMetrics(db, { days = 14, now = Date.now() } = {}) {
     },
     notifications: {
       alerts: inapp.length, customers: new Set(inapp.map((n) => n.user_id)).size,
-      latencySecP50: quantile(allLatency, 0.5), latencySecP95: quantile(allLatency, 0.95),
+      latencySecP50: quantile(allLatency, 0.5), latencySecP95: quantile(allLatency, 0.95), delays,
       channels: Object.fromEntries(Object.entries(channels).map(([k, v]) => [k, { sent: v.sent, failed: v.failed, successPct: pct(v.sent, v.sent + v.failed), latencySecP50: quantile(v.latencies, 0.5) }])),
     },
     outcomes: {
